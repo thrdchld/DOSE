@@ -58,7 +58,7 @@ void Add(){
  o.lpstrFile=b;o.nMaxFile=32768;o.lpstrTitle=L"Add images";o.Flags=OFN_EXPLORER|OFN_FILEMUSTEXIST|OFN_ALLOWMULTISELECT|OFN_HIDEREADONLY;
  if(!GetOpenFileNameW(&o))return;
  std::wstring first=b;wchar_t* p=b+first.size()+1;std::vector<std::wstring> paths;
- if(!*p)paths.push_back(first);else while(*p){paths.push_back(first+L"\\\\"+p);p+=wcslen(p)+1;}
+ if(!*p)paths.push_back(first);else while(*p){paths.push_back(first+L"\\"+p);p+=wcslen(p)+1;}
  AddFiles(paths);
 }
 void Remove(){if(selected<0)return;int n=selected;pages.erase(pages.begin()+selected);if(n>=(int)pages.size())n=(int)pages.size()-1;Rebuild(n);}
