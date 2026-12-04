@@ -21,7 +21,7 @@ jobs:
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force -Path build | Out-Null
-          cl /nologo /EHsc /std:c++17 /O2 /MT /DUNICODE /D_UNICODE /D_WIN32_WINNT=0x0601 /DWINVER=0x0601 src/main.cpp /link /NOLOGO /SUBSYSTEM:WINDOWS,6.01 /MANIFEST:EMBED /MANIFESTINPUT:src/app.manifest /OUT:build/ScanAndPdfArranger.exe comctl32.lib gdiplus.lib comdlg32.lib shlwapi.lib
+          cl /nologo /EHsc /std:c++17 /O2 /MT /DUNICODE /D_UNICODE /D_WIN32_WINNT=0x0601 /DWINVER=0x0601 src/main.cpp /link /NOLOGO /SUBSYSTEM:WINDOWS,6.01 /MANIFEST:EMBED /MANIFESTINPUT:src/app.manifest /OUT:build/ScanAndPdfArranger.exe comctl32.lib gdiplus.lib comdlg32.lib shlwapi.lib user32.lib gdi32.lib
           if ($LASTEXITCODE -ne 0) { throw "Native x86 build failed." }
           if (-not (Test-Path "build/ScanAndPdfArranger.exe")) { throw "Executable was not produced." }
       - name: Package portable ZIP
