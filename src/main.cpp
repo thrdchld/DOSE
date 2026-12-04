@@ -7,6 +7,7 @@
 #include <commdlg.h>
 #include <gdiplus.h>
 #include <shlwapi.h>
+#include <oleauto.h>
 #include <string>
 #include <vector>
 #include <algorithm>
@@ -20,7 +21,7 @@ using namespace Gdiplus;
 #pragma comment(lib,"shlwapi.lib")
 #pragma comment(lib,"ole32.lib")
 namespace {
-enum { ID_ADD=1001, ID_REMOVE, ID_UP, ID_DOWN, ID_LIST=1100, ID_PREVIEW, ID_STATUS, ID_EXPORT };
+enum { ID_ADD=1001, ID_REMOVE, ID_UP, ID_DOWN, ID_LIST=1100, ID_PREVIEW, ID_STATUS, ID_EXPORT, ID_SCAN };
 struct Page { std::wstring path,name; };
 std::vector<Page> pages;
 HWND wnd,listView,preview,statusBar;
@@ -105,6 +106,38 @@ void ExportPdf(){
  MessageBoxW(wnd,L"PDF exported successfully.",L"Export PDF",MB_OK|MB_ICONINFORMATION);
 }
 
+
+HRESULT GetDispId(IDispatch* d,const wchar_t* name,DISPID* id){LPOLESTR n=const_cast<LPOLESTR>(name);return d->GetIDsOfNames(IID_NULL,&n,1,LOCALE_USER_DEFAULT,id);}
+bool InvokeDispatch(IDispatch* d,const wchar_t* name,WORD flags,VARIANT* result,VARIANT* args=nullptr,int count=0){
+ DISPID id;if(FAILED(GetDispId(d,name,&id)))return false;DISPPARAMS dp{};dp.rgvarg=args;dp.cArgs=count;EXCEPINFO ex{};UINT err=0;
+ HRESULT hr=d->Invoke(id,IID_NULL,LOCALE_USER_DEFAULT,flags,&dp,result,&ex,&err);if(ex.bstrDescription)SysFreeString(ex.bstrDescription);return SUCCEEDED(hr);
+}
+bool ScanFromWia(){
+ CLSID clsid;HRESULT hr=CLSIDFromProgID(L"WIA.CommonDialog",&clsid);
+ if(FAILED(hr)){MessageBoxW(wnd,L"Windows Image Acquisition is not available on this computer.",L"Scan",MB_OK|MB_ICONWARNING);return false;}
+ IDispatch* dialog=nullptr;hr=CoCreateInstance(clsid,nullptr,CLSCTX_LOCAL_SERVER|CLSCTX_INPROC_SERVER,IID_IDispatch,(void**)&dialog);
+ if(FAILED(hr)||!dialog){MessageBoxW(wnd,L"Could not start the Windows scanner service. Check that a scanner driver is installed.",L"Scan",MB_OK|MB_ICONWARNING);return false;}
+ VARIANT args[7];for(auto& v:args)VariantInit(&v);
+ args[6].vt=VT_I4;args[6].lVal=1; // Scanner device
+ args[5].vt=VT_I4;args[5].lVal=0; // Unspecified intent
+ args[4].vt=VT_I4;args[4].lVal=0; // Minimize quality bias
+ args[3].vt=VT_BSTR;args[3].bstrVal=SysAllocString(L"{B96B3CAE-0728-11D3-9D7B-0000F81EF32E}"); // JPEG
+ args[2].vt=VT_BOOL;args[2].boolVal=VARIANT_FALSE;
+ args[1].vt=VT_BOOL;args[1].boolVal=VARIANT_TRUE;
+ args[0].vt=VT_BOOL;args[0].boolVal=VARIANT_TRUE;
+ VARIANT result;VariantInit(&result);
+ bool invoked=InvokeDispatch(dialog,L"ShowAcquireImage",DISPATCH_METHOD,&result,args,7);
+ for(auto& v:args)VariantClear(&v);dialog->Release();
+ if(!invoked||result.vt!=VT_DISPATCH||!result.pdispVal){VariantClear(&result);return false;}
+ wchar_t tempDir[MAX_PATH]={},tempName[MAX_PATH]={};GetTempPathW(MAX_PATH,tempDir);GetTempFileNameW(tempDir,L"SPA",0,tempName);
+ std::wstring output=tempName;DeleteFileW(tempName);output+=L".jpg";
+ VARIANT saveArg;VariantInit(&saveArg);saveArg.vt=VT_BSTR;saveArg.bstrVal=SysAllocString(output.c_str());
+ bool saved=InvokeDispatch(result.pdispVal,L"SaveFile",DISPATCH_METHOD,nullptr,&saveArg,1);
+ VariantClear(&saveArg);VariantClear(&result);
+ if(!saved||GetFileAttributesW(output.c_str())==INVALID_FILE_ATTRIBUTES){DeleteFileW(output.c_str());MessageBoxW(wnd,L"The scanner did not return an image.",L"Scan",MB_OK|MB_ICONWARNING);return false;}
+ pages.push_back({output,BaseName(output)});Rebuild((int)pages.size()-1);return true;
+}
+
 void Draw(DRAWITEMSTRUCT* d){
  Graphics g(d->hDC);g.Clear(Color(255,238,240,243));
  if(selected<0||selected>=(int)pages.size()){SolidBrush br(Color(255,100,105,112));Font f(L"Segoe UI",11);RectF r((REAL)d->rcItem.left,(REAL)d->rcItem.top,(REAL)(d->rcItem.right-d->rcItem.left),(REAL)(d->rcItem.bottom-d->rcItem.top));StringFormat sf;sf.SetAlignment(StringAlignmentCenter);sf.SetLineAlignment(StringAlignmentCenter);g.DrawString(L"Select a page to preview",-1,&f,r,&sf,&br);return;}
@@ -117,14 +150,14 @@ LRESULT CALLBACK Proc(HWND h,UINT m,WPARAM w,LPARAM l){
  case WM_CREATE:{
   wnd=h;fontHandle=CreateFontW(-16,0,0,0,FW_NORMAL,FALSE,FALSE,FALSE,DEFAULT_CHARSET,OUT_DEFAULT_PRECIS,CLIP_DEFAULT_PRECIS,CLEARTYPE_QUALITY,DEFAULT_PITCH,L"Segoe UI");
   auto button=[&](int id,const wchar_t* t,int x,int width){HWND b=CreateWindowW(L"BUTTON",t,WS_CHILD|WS_VISIBLE|BS_PUSHBUTTON,x,12,width,32,h,(HMENU)(INT_PTR)id,nullptr,nullptr);SendMessageW(b,WM_SETFONT,(WPARAM)fontHandle,TRUE);};
-  button(ID_ADD,L"Add images",12,104);button(ID_REMOVE,L"Remove page",124,112);button(ID_UP,L"Move up",244,84);button(ID_DOWN,L"Move down",336,96);button(ID_EXPORT,L"Export PDF",440,100);
+  button(ID_ADD,L"Add images",12,104);button(ID_REMOVE,L"Remove page",124,112);button(ID_UP,L"Move up",244,84);button(ID_DOWN,L"Move down",336,96);button(ID_EXPORT,L"Export PDF",440,100);button(ID_SCAN,L"Scan",548,76);
   listView=CreateWindowW(WC_LISTVIEWW,L"",WS_CHILD|WS_VISIBLE|WS_BORDER|LVS_ICON|LVS_SINGLESEL|LVS_SHOWSELALWAYS,12,56,330,500,h,(HMENU)(INT_PTR)ID_LIST,nullptr,nullptr);
   ListView_SetExtendedListViewStyle(listView,LVS_EX_BORDERSELECT|LVS_EX_DOUBLEBUFFER);images=ImageList_Create(112,142,ILC_COLOR32|ILC_MASK,8,8);ListView_SetImageList(listView,images,LVSIL_NORMAL);
   preview=CreateWindowW(L"STATIC",L"",WS_CHILD|WS_VISIBLE|WS_BORDER|SS_OWNERDRAW,354,56,620,500,h,(HMENU)(INT_PTR)ID_PREVIEW,nullptr,nullptr);
   statusBar=CreateWindowW(L"STATIC",L"Ready",WS_CHILD|WS_VISIBLE|SS_LEFT,14,570,950,24,h,(HMENU)(INT_PTR)ID_STATUS,nullptr,nullptr);
   for(HWND c:{listView,preview,statusBar})SendMessageW(c,WM_SETFONT,(WPARAM)fontHandle,TRUE);Status();return 0;}
  case WM_SIZE:{int x=LOWORD(l),y=HIWORD(l);if(listView)MoveWindow(listView,12,56,330,y-100,TRUE);if(preview)MoveWindow(preview,354,56,x-366,y-100,TRUE);if(statusBar)MoveWindow(statusBar,14,y-34,x-28,24,TRUE);return 0;}
- case WM_COMMAND:switch(LOWORD(w)){case ID_ADD:Add();return 0;case ID_REMOVE:Remove();return 0;case ID_UP:Move(-1);return 0;case ID_DOWN:Move(1);return 0;case ID_EXPORT:ExportPdf();return 0;}break;
+ case WM_COMMAND:switch(LOWORD(w)){case ID_ADD:Add();return 0;case ID_REMOVE:Remove();return 0;case ID_UP:Move(-1);return 0;case ID_DOWN:Move(1);return 0;case ID_EXPORT:ExportPdf();return 0;case ID_SCAN:ScanFromWia();return 0;}break;
  case WM_NOTIFY:if(((LPNMHDR)l)->idFrom==ID_LIST&&((LPNMHDR)l)->code==LVN_ITEMCHANGED){selected=ListView_GetNextItem(listView,-1,LVNI_SELECTED);InvalidateRect(preview,nullptr,TRUE);Status();}break;
  case WM_DRAWITEM:if(w==ID_PREVIEW){Draw((DRAWITEMSTRUCT*)l);return TRUE;}break;
  case WM_DESTROY:if(images)ImageList_Destroy(images);if(fontHandle)DeleteObject(fontHandle);PostQuitMessage(0);return 0;
@@ -132,9 +165,10 @@ LRESULT CALLBACK Proc(HWND h,UINT m,WPARAM w,LPARAM l){
 }
 }
 int WINAPI wWinMain(HINSTANCE inst,HINSTANCE,LPWSTR,int show){
- GdiplusStartupInput in;if(GdiplusStartup(&gdipToken,&in,nullptr)!=Ok)return 1;INITCOMMONCONTROLSEX cc{sizeof(cc),ICC_LISTVIEW_CLASSES};InitCommonControlsEx(&cc);
+ HRESULT comResult=CoInitializeEx(nullptr,COINIT_APARTMENTTHREADED);
+ GdiplusStartupInput in;if(GdiplusStartup(&gdipToken,&in,nullptr)!=Ok){if(SUCCEEDED(comResult))CoUninitialize();return 1;}INITCOMMONCONTROLSEX cc{sizeof(cc),ICC_LISTVIEW_CLASSES};InitCommonControlsEx(&cc);
  WNDCLASSEXW wc{sizeof(wc)};wc.lpfnWndProc=Proc;wc.hInstance=inst;wc.hCursor=LoadCursor(nullptr,IDC_ARROW);wc.hIcon=LoadIcon(nullptr,IDI_APPLICATION);wc.hbrBackground=(HBRUSH)(COLOR_WINDOW+1);wc.lpszClassName=L"ScanAndPdfArrangerWindow";
  if(!RegisterClassExW(&wc)){GdiplusShutdown(gdipToken);return 1;}
  HWND h=CreateWindowExW(0,wc.lpszClassName,L"Scan and Pdf Arranger",WS_OVERLAPPEDWINDOW|WS_CLIPCHILDREN,CW_USEDEFAULT,CW_USEDEFAULT,1010,680,nullptr,nullptr,inst,nullptr);
- if(!h){GdiplusShutdown(gdipToken);return 1;}ShowWindow(h,show);UpdateWindow(h);MSG msg{};while(GetMessageW(&msg,nullptr,0,0)>0){TranslateMessage(&msg);DispatchMessageW(&msg);}GdiplusShutdown(gdipToken);return (int)msg.wParam;
+ if(!h){GdiplusShutdown(gdipToken);return 1;}ShowWindow(h,show);UpdateWindow(h);MSG msg{};while(GetMessageW(&msg,nullptr,0,0)>0){TranslateMessage(&msg);DispatchMessageW(&msg);}GdiplusShutdown(gdipToken);if(SUCCEEDED(comResult))CoUninitialize();return (int)msg.wParam;
 }
