@@ -20,9 +20,9 @@ A lightweight portable Windows desktop application for arranging image pages and
 - Crop a page by dragging a selection over its preview
 - Move a page up or down
 - Export arranged pages as a multi-page PDF (each source image becomes one page; pages are JPEG-compressed)
-- Acquire a scan through Windows Image Acquisition (WIA), with Color, Grayscale, Text/document, or Driver default intent choices
+- Acquire a scan through Windows Image Acquisition (WIA), with Color, Grayscale, Text/document, or Driver default intent, plus 150, 300, 600 DPI, or driver-default resolution
 
-Not implemented yet: explicit DPI selection, saved scan profiles, and advanced scanner settings. The scan intent choices ask WIA to preset suitable driver properties; the actual color mode and quality remain dependent on what the installed scanner driver supports. DPI is not currently controlled by the app.
+Not implemented yet: saved scan profiles and advanced scanner settings. The app applies WIA CurrentIntent and horizontal/vertical resolution properties before requesting image transfer. These settings are driver-dependent; a driver may reject a requested intent or DPI, in which case the app reports the failure. This direct WIA transfer path may not work with drivers that require their own acquisition dialog.
 
 OCR is intentionally excluded. The interface is English-only, with no localization system or language selector.
 
