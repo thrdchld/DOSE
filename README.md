@@ -19,10 +19,12 @@ A lightweight portable Windows desktop application for arranging scanned or impo
 - Rotate pages 90 degrees clockwise or counterclockwise
 - Crop a page by dragging a selection over its preview
 - Export arranged pages as a multi-page PDF
+- Export every PDF page on A4 paper, automatically using portrait or landscape orientation to match the source image
+- Fit images proportionally inside A4 with centered placement; no stretching or automatic cropping
 - Choose PDF image quality during export: High (90), Balanced (80), or Smaller file (65)
 - Acquire a scan through the Windows Image Acquisition (WIA) acquisition dialog; scanner-specific options are controlled by the installed driver
 
-PDF pages currently use each image's physical dimensions based on its embedded DPI metadata. OCR and searchable text are intentionally excluded.
+PDF pages use A4 dimensions. Each image is scaled proportionally to fit within the page and centered, leaving white margins where needed. The app does not stretch or crop the image during export; use the Crop tool to remove unwanted areas before exporting. OCR and searchable text are intentionally excluded.
 
 ## Not implemented yet
 - Saved scan profiles
