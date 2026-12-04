@@ -1,8 +1,8 @@
-#define UNICODE
-#define _UNICODE
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
 #include <windows.h>
+#include <objidl.h>
+#include <propidl.h>
 #include <commctrl.h>
 #include <commdlg.h>
 #include <gdiplus.h>
