@@ -17,6 +17,7 @@ A lightweight portable Windows desktop application for arranging image pages and
 - Thumbnail page list and selected-page preview
 - Remove a page
 - Move a page up or down
+- Export arranged pages as a multi-page PDF (each source image becomes one page; pages are JPEG-compressed)
 
 Not implemented yet: scanner acquisition (WIA/TWAIN), PDF export, crop/rotate, scan profiles, and scanner settings.
 
