@@ -10,7 +10,6 @@ namespace ScanAndPdfArranger
         private readonly ListView pagesList;
         private readonly ImageList thumbnails;
         private readonly ToolStripStatusLabel statusLabel;
-        private int pageCount;
 
         public MainForm()
         {
@@ -115,12 +114,11 @@ namespace ScanAndPdfArranger
                         {
                             thumbnails.Images.Add(CreateThumbnail(thumbnail));
                         }
-                        var item = new ListViewItem(Path.GetFileName(file), pageCount.ToString())
+                        var item = new ListViewItem(Path.GetFileName(file), thumbnails.Images.Count - 1)
                         {
                             Tag = file
                         };
                         pagesList.Items.Add(item);
-                        pageCount++;
                     }
                     catch (Exception ex)
                     {
@@ -162,8 +160,8 @@ namespace ScanAndPdfArranger
 
             ListViewItem current = pagesList.Items[index];
             ListViewItem other = pagesList.Items[target];
-            string currentKey = current.ImageKey;
-            string otherKey = other.ImageKey;
+            int currentImage = current.ImageIndex;
+            int otherImage = other.ImageIndex;
             string currentText = current.Text;
             string otherText = other.Text;
             object currentTag = current.Tag;
@@ -171,10 +169,10 @@ namespace ScanAndPdfArranger
 
             current.Text = otherText;
             current.Tag = otherTag;
-            current.ImageKey = otherKey;
+            current.ImageIndex = otherImage;
             other.Text = currentText;
             other.Tag = currentTag;
-            other.ImageKey = currentKey;
+            other.ImageIndex = currentImage;
             pagesList.Items[target].Selected = true;
             UpdateStatus();
         }
