@@ -194,65 +194,32 @@ bool SetWiaProperty(IDispatch* item,const wchar_t* propertyName,LONG value){
  if(ok&&property){VARIANT v;VariantInit(&v);v.vt=VT_I4;v.lVal=value;ok=SetDispatchValue(property,L"Value",&v);property->Release();}
  properties.pdispVal->Release();VariantClear(&properties);return ok;
 }
-bool ScanFromWia(LONG intent,LONG dpi){
+bool bool ScanFromWia(){
  CLSID clsid;HRESULT hr=CLSIDFromProgID(L"WIA.CommonDialog",&clsid);
  if(FAILED(hr)){MessageBoxW(wnd,L"Windows Image Acquisition is not available on this computer.",L"Scan",MB_OK|MB_ICONWARNING);return false;}
  IDispatch* dialog=nullptr;hr=CoCreateInstance(clsid,nullptr,CLSCTX_LOCAL_SERVER|CLSCTX_INPROC_SERVER,IID_IDispatch,(void**)&dialog);
  if(FAILED(hr)||!dialog){MessageBoxW(wnd,L"Could not start the Windows scanner service. Check that a scanner driver is installed.",L"Scan",MB_OK|MB_ICONWARNING);return false;}
- VARIANT args[3];for(auto& v:args)VariantInit(&v);
- args[2].vt=VT_I4;args[2].lVal=1; // Scanner device
+ VARIANT args[7];for(auto& v:args)VariantInit(&v);
+ args[6].vt=VT_I4;args[6].lVal=1; // Scanner device
+ args[5].vt=VT_I4;args[5].lVal=0; // Unspecified intent
+ args[4].vt=VT_I4;args[4].lVal=0; // Minimize quality bias
+ args[3].vt=VT_BSTR;args[3].bstrVal=SysAllocString(L"{B96B3CAE-0728-11D3-9D7B-0000F81EF32E}"); // JPEG
+ args[2].vt=VT_BOOL;args[2].boolVal=VARIANT_FALSE;
  args[1].vt=VT_BOOL;args[1].boolVal=VARIANT_TRUE;
  args[0].vt=VT_BOOL;args[0].boolVal=VARIANT_TRUE;
- VARIANT device;VariantInit(&device);
- bool selectedDevice=InvokeDispatch(dialog,L"ShowSelectDevice",DISPATCH_METHOD,&device,args,3);
+ VARIANT result;VariantInit(&result);
+ bool invoked=InvokeDispatch(dialog,L"ShowAcquireImage",DISPATCH_METHOD,&result,args,7);
  for(auto& v:args)VariantClear(&v);dialog->Release();
- if(!selectedDevice||device.vt!=VT_DISPATCH||!device.pdispVal){VariantClear(&device);return false;}
- VARIANT items;VariantInit(&items);bool gotItems=GetDispatchProperty(device.pdispVal,L"Items",&items);
- IDispatch* item=nullptr;VARIANT index;VariantInit(&index);index.vt=VT_I4;index.lVal=1;
- bool gotItem=gotItems&&items.vt==VT_DISPATCH&&items.pdispVal&&GetIndexedDispatch(items.pdispVal,L"Item",index,&item);
- VariantClear(&index);if(items.vt==VT_DISPATCH&&items.pdispVal)items.pdispVal->Release();VariantClear(&items);
- if(!gotItem||!item){device.pdispVal->Release();VariantClear(&device);MessageBoxW(wnd,L"Could not access the scanner's first scan item.",L"Scan",MB_OK|MB_ICONWARNING);return false;}
- bool intentSet=SetWiaProperty(item,L"CurrentIntent",intent);
- bool xSet=true,ySet=true;
- if(dpi>0){xSet=SetWiaProperty(item,L"HorizontalResolution",dpi);ySet=SetWiaProperty(item,L"VerticalResolution",dpi);}
- if(!intentSet||(dpi>0&&(!xSet||!ySet))){
-  item->Release();device.pdispVal->Release();VariantClear(&device);
-  MessageBoxW(wnd,L"The selected scanner driver does not accept one or more requested settings. Try Driver default or another resolution.",L"Scan settings",MB_OK|MB_ICONWARNING);return false;
- }
- VARIANT transferArg;VariantInit(&transferArg);transferArg.vt=VT_BSTR;transferArg.bstrVal=SysAllocString(L"{B96B3CAE-0728-11D3-9D7B-0000F81EF32E}");
- VARIANT imageResult;VariantInit(&imageResult);bool transferred=InvokeDispatch(item,L"Transfer",DISPATCH_METHOD,&imageResult,&transferArg,1);
- VariantClear(&transferArg);item->Release();device.pdispVal->Release();VariantClear(&device);
- if(!transferred||imageResult.vt!=VT_DISPATCH||!imageResult.pdispVal){VariantClear(&imageResult);MessageBoxW(wnd,L"The scanner did not return an image. The device may require its own scan dialog.",L"Scan",MB_OK|MB_ICONWARNING);return false;}
+ if(!invoked||result.vt!=VT_DISPATCH||!result.pdispVal){VariantClear(&result);return false;}
  wchar_t tempDir[MAX_PATH]={},tempName[MAX_PATH]={};GetTempPathW(MAX_PATH,tempDir);GetTempFileNameW(tempDir,L"SPA",0,tempName);
  std::wstring output=tempName;DeleteFileW(tempName);output+=L".jpg";
  VARIANT saveArg;VariantInit(&saveArg);saveArg.vt=VT_BSTR;saveArg.bstrVal=SysAllocString(output.c_str());
- bool saved=InvokeDispatch(imageResult.pdispVal,L"SaveFile",DISPATCH_METHOD,nullptr,&saveArg,1);
- VariantClear(&saveArg);VariantClear(&imageResult);
- if(!saved||GetFileAttributesW(output.c_str())==INVALID_FILE_ATTRIBUTES){DeleteFileW(output.c_str());MessageBoxW(wnd,L"The scanner image could not be saved.",L"Scan",MB_OK|MB_ICONWARNING);return false;}
+ bool saved=InvokeDispatch(result.pdispVal,L"SaveFile",DISPATCH_METHOD,nullptr,&saveArg,1);
+ VariantClear(&saveArg);VariantClear(&result);
+ if(!saved||GetFileAttributesW(output.c_str())==INVALID_FILE_ATTRIBUTES){DeleteFileW(output.c_str());MessageBoxW(wnd,L"The scanner did not return an image.",L"Scan",MB_OK|MB_ICONWARNING);return false;}
  pages.push_back({output,BaseName(output)});Rebuild((int)pages.size()-1);return true;
 }
-
-void ShowScanMenu(){
- HMENU menu=CreatePopupMenu();if(!menu)return;
- AppendMenuW(menu,MF_STRING,ID_SCAN_COLOR,L"Color");
- AppendMenuW(menu,MF_STRING,ID_SCAN_GRAY,L"Grayscale");
- AppendMenuW(menu,MF_STRING,ID_SCAN_TEXT,L"Text / document");
- AppendMenuW(menu,MF_STRING,ID_SCAN_DEFAULT,L"Driver default");
- RECT r{};GetWindowRect(GetDlgItem(wnd,ID_SCAN),&r);
- int choice=TrackPopupMenu(menu,TPM_RETURNCMD|TPM_NONOTIFY|TPM_RIGHTBUTTON,r.left,r.bottom,0,wnd,nullptr);
- DestroyMenu(menu);
- LONG intent=0;
- if(choice==ID_SCAN_COLOR)intent=1;else if(choice==ID_SCAN_GRAY)intent=2;else if(choice==ID_SCAN_TEXT)intent=4;else if(choice!=ID_SCAN_DEFAULT)return;
- HMENU dpiMenu=CreatePopupMenu();if(!dpiMenu)return;
- AppendMenuW(dpiMenu,MF_STRING,150,L"150 DPI");
- AppendMenuW(dpiMenu,MF_STRING,300,L"300 DPI");
- AppendMenuW(dpiMenu,MF_STRING,600,L"600 DPI");
- AppendMenuW(dpiMenu,MF_SEPARATOR,0,nullptr);
- AppendMenuW(dpiMenu,MF_STRING,96,L"Use driver default");
- int dpiChoice=TrackPopupMenu(dpiMenu,TPM_RETURNCMD|TPM_NONOTIFY|TPM_RIGHTBUTTON,r.left,r.bottom,0,wnd,nullptr);
- DestroyMenu(dpiMenu);if(dpiChoice==0)return;
- ScanFromWia(intent,dpiChoice==96?0:dpiChoice);
-}
+void ShowScanMenu(){ ScanFromWia(); }
 
 void Draw(DRAWITEMSTRUCT* d){
  Graphics g(d->hDC);g.Clear(Color(255,238,240,243));
