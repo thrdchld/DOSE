@@ -242,10 +242,10 @@ void ShowScanMenu(){
  AppendMenuW(dpiMenu,MF_STRING,300,L"300 DPI");
  AppendMenuW(dpiMenu,MF_STRING,600,L"600 DPI");
  AppendMenuW(dpiMenu,MF_SEPARATOR,0,nullptr);
- AppendMenuW(dpiMenu,MF_STRING,0,L"Use driver default");
+ AppendMenuW(dpiMenu,MF_STRING,96,L"Use driver default");
  int dpiChoice=TrackPopupMenu(dpiMenu,TPM_RETURNCMD|TPM_NONOTIFY|TPM_RIGHTBUTTON,r.left,r.bottom,0,wnd,nullptr);
  DestroyMenu(dpiMenu);if(dpiChoice==0)return;
- ScanFromWia(intent,dpiChoice);
+ ScanFromWia(intent,dpiChoice==96?0:dpiChoice);
 }
 
 void Draw(DRAWITEMSTRUCT* d){
