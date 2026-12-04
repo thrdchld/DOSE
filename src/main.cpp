@@ -8,6 +8,7 @@
 #include <commdlg.h>
 #include <gdiplus.h>
 #include <shlwapi.h>
+#include <shellapi.h>
 #include <oleauto.h>
 #include <string>
 #include <vector>
@@ -45,15 +46,20 @@ void Rebuild(int wanted){
  }
  Select(wanted);
 }
+void AddFiles(const std::vector<std::wstring>& paths){
+ int before=(int)pages.size();
+ for(const auto& f:paths){Image im(f.c_str());if(im.GetLastStatus()==Ok)pages.push_back({f,BaseName(f)});}
+ if((int)pages.size()>before)Rebuild(before);
+ else if(!paths.empty())MessageBoxW(wnd,L"No supported images could be imported.",L"Import",MB_OK|MB_ICONINFORMATION);
+}
 void Add(){
  wchar_t b[32768]={};OPENFILENAMEW o{};o.lStructSize=sizeof(o);o.hwndOwner=wnd;
- o.lpstrFilter=L"Image files (*.jpg;*.jpeg;*.png;*.bmp;*.tif;*.tiff)\0*.jpg;*.jpeg;*.png;*.bmp;*.tif;*.tiff\0All files\0*.*\0";
+ o.lpstrFilter=L"Image files (*.jpg;*.jpeg;*.png;*.bmp;*.tif;*.tiff)\\0*.jpg;*.jpeg;*.png;*.bmp;*.tif;*.tiff\\0All files\\0*.*\\0";
  o.lpstrFile=b;o.nMaxFile=32768;o.lpstrTitle=L"Add images";o.Flags=OFN_EXPLORER|OFN_FILEMUSTEXIST|OFN_ALLOWMULTISELECT|OFN_HIDEREADONLY;
  if(!GetOpenFileNameW(&o))return;
  std::wstring first=b;wchar_t* p=b+first.size()+1;std::vector<std::wstring> paths;
- if(!*p)paths.push_back(first);else while(*p){paths.push_back(first+L"\\"+p);p+=wcslen(p)+1;}
- int before=(int)pages.size();for(auto& f:paths){Image im(f.c_str());if(im.GetLastStatus()==Ok)pages.push_back({f,BaseName(f)});}
- if((int)pages.size()>before)Rebuild(before);else MessageBoxW(wnd,L"No supported images could be imported.",L"Import",MB_OK|MB_ICONINFORMATION);
+ if(!*p)paths.push_back(first);else while(*p){paths.push_back(first+L"\\\\"+p);p+=wcslen(p)+1;}
+ AddFiles(paths);
 }
 void Remove(){if(selected<0)return;int n=selected;pages.erase(pages.begin()+selected);if(n>=(int)pages.size())n=(int)pages.size()-1;Rebuild(n);}
 void Move(int d){if(selected<0)return;int n=selected+d;if(n<0||n>=(int)pages.size())return;std::swap(pages[selected],pages[n]);Rebuild(n);}
@@ -262,6 +268,7 @@ LRESULT CALLBACK Proc(HWND h,UINT m,WPARAM w,LPARAM l){
  switch(m){
  case WM_CREATE:{
   wnd=h;fontHandle=CreateFontW(-16,0,0,0,FW_NORMAL,FALSE,FALSE,FALSE,DEFAULT_CHARSET,OUT_DEFAULT_PRECIS,CLIP_DEFAULT_PRECIS,CLEARTYPE_QUALITY,DEFAULT_PITCH,L"Segoe UI");
+  DragAcceptFiles(h,TRUE);
   auto button=[&](int id,const wchar_t* t,int x,int width){HWND b=CreateWindowW(L"BUTTON",t,WS_CHILD|WS_VISIBLE|BS_PUSHBUTTON,x,12,width,32,h,(HMENU)(INT_PTR)id,nullptr,nullptr);SendMessageW(b,WM_SETFONT,(WPARAM)fontHandle,TRUE);};
   button(ID_ADD,L"Add images",12,104);button(ID_REMOVE,L"Remove page",124,112);button(ID_UP,L"Move up",244,84);button(ID_DOWN,L"Move down",336,96);button(ID_EXPORT,L"Export PDF",440,100);button(ID_SCAN,L"Scan",548,76);button(ID_ROTATE_LEFT,L"Rotate left",632,96);button(ID_ROTATE_RIGHT,L"Rotate right",736,104);button(ID_CROP,L"Crop",848,72);
   listView=CreateWindowW(WC_LISTVIEWW,L"",WS_CHILD|WS_VISIBLE|WS_BORDER|LVS_ICON|LVS_SINGLESEL|LVS_SHOWSELALWAYS,12,56,330,500,h,(HMENU)(INT_PTR)ID_LIST,nullptr,nullptr);
@@ -271,9 +278,13 @@ LRESULT CALLBACK Proc(HWND h,UINT m,WPARAM w,LPARAM l){
   for(HWND c:{listView,preview,statusBar})SendMessageW(c,WM_SETFONT,(WPARAM)fontHandle,TRUE);oldPreviewProc=(WNDPROC)SetWindowLongPtrW(preview,GWLP_WNDPROC,(LONG_PTR)PreviewProc);Status();return 0;}
  case WM_SIZE:{int x=LOWORD(l),y=HIWORD(l);if(listView)MoveWindow(listView,12,56,330,y-100,TRUE);if(preview)MoveWindow(preview,354,56,x-366,y-100,TRUE);if(statusBar)MoveWindow(statusBar,14,y-34,x-28,24,TRUE);return 0;}
  case WM_COMMAND:switch(LOWORD(w)){case ID_ADD:Add();return 0;case ID_REMOVE:Remove();return 0;case ID_UP:Move(-1);return 0;case ID_DOWN:Move(1);return 0;case ID_EXPORT:ExportPdf();return 0;case ID_SCAN:ShowScanMenu();return 0;case ID_ROTATE_LEFT:RotatePage(false);return 0;case ID_ROTATE_RIGHT:RotatePage(true);return 0;case ID_CROP:BeginCrop();return 0;}break;
+ case WM_DROPFILES:{
+  HDROP drop=(HDROP)w;UINT count=DragQueryFileW(drop,0xFFFFFFFF,nullptr,0);std::vector<std::wstring> dropped;dropped.reserve(count);
+  for(UINT i=0;i<count;++i){UINT length=DragQueryFileW(drop,i,nullptr,0);if(!length)continue;std::wstring path(length+1,L'\\0');DragQueryFileW(drop,i,&path[0],length+1);path.resize(length);dropped.push_back(path);}
+  DragFinish(drop);AddFiles(dropped);return 0;}
  case WM_NOTIFY:if(((LPNMHDR)l)->idFrom==ID_LIST&&((LPNMHDR)l)->code==LVN_ITEMCHANGED){selected=ListView_GetNextItem(listView,-1,LVNI_SELECTED);InvalidateRect(preview,nullptr,TRUE);Status();}break;
  case WM_DRAWITEM:if(w==ID_PREVIEW){Draw((DRAWITEMSTRUCT*)l);return TRUE;}break;
- case WM_DESTROY:if(images)ImageList_Destroy(images);if(fontHandle)DeleteObject(fontHandle);PostQuitMessage(0);return 0;
+ case WM_DESTROY:DragAcceptFiles(h,FALSE);if(images)ImageList_Destroy(images);if(fontHandle)DeleteObject(fontHandle);PostQuitMessage(0);return 0;
  }return DefWindowProcW(h,m,w,l);
 }
 }
