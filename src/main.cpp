@@ -10,13 +10,17 @@
 #include <string>
 #include <vector>
 #include <algorithm>
+#include <fstream>
+#include <sstream>
+#include <iomanip>
 using namespace Gdiplus;
 #pragma comment(lib,"comctl32.lib")
 #pragma comment(lib,"gdiplus.lib")
 #pragma comment(lib,"comdlg32.lib")
 #pragma comment(lib,"shlwapi.lib")
+#pragma comment(lib,"ole32.lib")
 namespace {
-enum { ID_ADD=1001, ID_REMOVE, ID_UP, ID_DOWN, ID_LIST=1100, ID_PREVIEW, ID_STATUS };
+enum { ID_ADD=1001, ID_REMOVE, ID_UP, ID_DOWN, ID_LIST=1100, ID_PREVIEW, ID_STATUS, ID_EXPORT };
 struct Page { std::wstring path,name; };
 std::vector<Page> pages;
 HWND wnd,listView,preview,statusBar;
@@ -50,6 +54,57 @@ void Add(){
 }
 void Remove(){if(selected<0)return;int n=selected;pages.erase(pages.begin()+selected);if(n>=(int)pages.size())n=(int)pages.size()-1;Rebuild(n);}
 void Move(int d){if(selected<0)return;int n=selected+d;if(n<0||n>=(int)pages.size())return;std::swap(pages[selected],pages[n]);Rebuild(n);}
+
+bool EncodeJpeg(const std::wstring& path,std::vector<BYTE>& data,REAL& widthPt,REAL& heightPt){
+ Image source(path.c_str());if(source.GetLastStatus()!=Ok||source.GetWidth()==0||source.GetHeight()==0)return false;
+ REAL dx=source.GetHorizontalResolution(),dy=source.GetVerticalResolution();if(dx<10||dx>1200)dx=96;if(dy<10||dy>1200)dy=96;
+ widthPt=source.GetWidth()*72.0f/dx;heightPt=source.GetHeight()*72.0f/dy;
+ Bitmap rgb(source.GetWidth(),source.GetHeight(),PixelFormat24bppRGB);Graphics g(&rgb);g.Clear(Color(255,255,255));g.DrawImage(&source,0,0,source.GetWidth(),source.GetHeight());
+ UINT count=0,size=0;GetImageEncodersSize(&count,&size);if(!size)return false;
+ std::vector<BYTE> enc(size);ImageCodecInfo* codecs=(ImageCodecInfo*)enc.data();if(GetImageEncoders(count,size,codecs)!=Ok)return false;
+ CLSID jpeg={};bool found=false;for(UINT i=0;i<count;++i)if(wcscmp(codecs[i].MimeType,L"image/jpeg")==0){jpeg=codecs[i].Clsid;found=true;break;}if(!found)return false;
+ IStream* stream=nullptr;if(CreateStreamOnHGlobal(nullptr,TRUE,&stream)!=S_OK)return false;
+ ULONG quality=88;EncoderParameters params{};params.Count=1;params.Parameter[0].Guid=EncoderQuality;params.Parameter[0].Type=EncoderParameterValueTypeLong;params.Parameter[0].NumberOfValues=1;params.Parameter[0].Value=&quality;
+ bool ok=rgb.Save(stream,&jpeg,&params)==Ok;
+ STATSTG st{};if(ok&&stream->Stat(&st,STATFLAG_NONAME)==S_OK&&st.cbSize.QuadPart>0&&st.cbSize.QuadPart<0x7fffffff){
+  data.resize((size_t)st.cbSize.QuadPart);LARGE_INTEGER zero{};stream->Seek(zero,STREAM_SEEK_SET,nullptr);ULONG got=0;ok=stream->Read(data.data(),(ULONG)data.size(),&got)==S_OK&&got==data.size();
+ }else ok=false;
+ stream->Release();return ok;
+}
+bool WritePdf(const std::wstring& filename){
+ if(pages.empty())return false;
+ struct PdfPage{std::vector<BYTE> jpg;REAL w,h;};std::vector<PdfPage> prepared;prepared.reserve(pages.size());
+ for(const auto& page:pages){PdfPage p{};if(!EncodeJpeg(page.path,p.jpg,p.w,p.h))return false;prepared.push_back(std::move(p));}
+ std::ofstream out(filename,std::ios::binary|std::ios::trunc);if(!out)return false;
+ std::vector<unsigned long long> offsets(3+prepared.size()*3,0);
+ auto object=[&](int id,const std::string& body){offsets[id]=(unsigned long long)out.tellp();out<<id<<" 0 obj\n"<<body<<"\nendobj\n";};
+ out<<"%PDF-1.4\n%\xE2\xE3\xCF\xD3\n";
+ object(1,"<< /Type /Catalog /Pages 2 0 R >>");
+ std::ostringstream kids;kids<<"<< /Type /Pages /Count "<<prepared.size()<<" /Kids [";
+ for(size_t i=0;i<prepared.size();++i)kids<<(3+i*3)<<" 0 R ";
+ kids<<"] >>";object(2,kids.str());
+ for(size_t i=0;i<prepared.size();++i){
+  int pageId=3+(int)i*3,imageId=pageId+1,contentId=pageId+2;const auto& p=prepared[i];
+  std::ostringstream pageBody;pageBody<<"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 "<<std::fixed<<std::setprecision(3)<<p.w<<" "<<p.h<<"] /Resources << /XObject << /Im0 "<<imageId<<" 0 R >> >> /Contents "<<contentId<<" 0 R >>";
+  object(pageId,pageBody.str());
+  offsets[imageId]=(unsigned long long)out.tellp();
+  out<<imageId<<" 0 obj\n<< /Type /XObject /Subtype /Image /Width "<<(int)(p.w*96/72+0.5f)<<" /Height "<<(int)(p.h*96/72+0.5f)<<" /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length "<<p.jpg.size()<<" >>\nstream\n";
+  out.write((const char*)p.jpg.data(),(std::streamsize)p.jpg.size());out<<"\nendstream\nendobj\n";
+  std::ostringstream content;content<<std::fixed<<std::setprecision(3)<<"q\n"<<p.w<<" 0 0 "<<p.h<<" 0 0 cm\n/Im0 Do\nQ\n";std::string stream=content.str();
+  offsets[contentId]=(unsigned long long)out.tellp();out<<contentId<<" 0 obj\n<< /Length "<<stream.size()<<" >>\nstream\n"<<stream<<"endstream\nendobj\n";
+ }
+ unsigned long long xref=(unsigned long long)out.tellp();out<<"xref\n0 "<<offsets.size()<<"\n0000000000 65535 f \n";
+ for(size_t i=1;i<offsets.size();++i)out<<std::setw(10)<<std::setfill('0')<<offsets[i]<<" 00000 n \n";
+ out<<"trailer\n<< /Size "<<offsets.size()<<" /Root 1 0 R >>\nstartxref\n"<<xref<<"\n%%EOF\n";out.flush();return out.good();
+}
+void ExportPdf(){
+ if(pages.empty()){MessageBoxW(wnd,L"Add at least one image before exporting.",L"Export PDF",MB_OK|MB_ICONINFORMATION);return;}
+ wchar_t file[MAX_PATH]=L"ScannedDocument.pdf";OPENFILENAMEW o{};o.lStructSize=sizeof(o);o.hwndOwner=wnd;o.lpstrFilter=L"PDF files (*.pdf)\0*.pdf\0All files (*.*)\0*.*\0";o.lpstrFile=file;o.nMaxFile=MAX_PATH;o.lpstrDefExt=L"pdf";o.lpstrTitle=L"Export PDF";o.Flags=OFN_OVERWRITEPROMPT|OFN_PATHMUSTEXIST;
+ if(!GetSaveFileNameW(&o))return;
+ if(!WritePdf(file)){DeleteFileW(file);MessageBoxW(wnd,L"PDF export failed. Check that all source images are accessible and try again.",L"Export PDF",MB_OK|MB_ICONERROR);return;}
+ MessageBoxW(wnd,L"PDF exported successfully.",L"Export PDF",MB_OK|MB_ICONINFORMATION);
+}
+
 void Draw(DRAWITEMSTRUCT* d){
  Graphics g(d->hDC);g.Clear(Color(255,238,240,243));
  if(selected<0||selected>=(int)pages.size()){SolidBrush br(Color(255,100,105,112));Font f(L"Segoe UI",11);RectF r((REAL)d->rcItem.left,(REAL)d->rcItem.top,(REAL)(d->rcItem.right-d->rcItem.left),(REAL)(d->rcItem.bottom-d->rcItem.top));StringFormat sf;sf.SetAlignment(StringAlignmentCenter);sf.SetLineAlignment(StringAlignmentCenter);g.DrawString(L"Select a page to preview",-1,&f,r,&sf,&br);return;}
@@ -62,14 +117,14 @@ LRESULT CALLBACK Proc(HWND h,UINT m,WPARAM w,LPARAM l){
  case WM_CREATE:{
   wnd=h;fontHandle=CreateFontW(-16,0,0,0,FW_NORMAL,FALSE,FALSE,FALSE,DEFAULT_CHARSET,OUT_DEFAULT_PRECIS,CLIP_DEFAULT_PRECIS,CLEARTYPE_QUALITY,DEFAULT_PITCH,L"Segoe UI");
   auto button=[&](int id,const wchar_t* t,int x,int width){HWND b=CreateWindowW(L"BUTTON",t,WS_CHILD|WS_VISIBLE|BS_PUSHBUTTON,x,12,width,32,h,(HMENU)(INT_PTR)id,nullptr,nullptr);SendMessageW(b,WM_SETFONT,(WPARAM)fontHandle,TRUE);};
-  button(ID_ADD,L"Add images",12,104);button(ID_REMOVE,L"Remove page",124,112);button(ID_UP,L"Move up",244,84);button(ID_DOWN,L"Move down",336,96);
+  button(ID_ADD,L"Add images",12,104);button(ID_REMOVE,L"Remove page",124,112);button(ID_UP,L"Move up",244,84);button(ID_DOWN,L"Move down",336,96);button(ID_EXPORT,L"Export PDF",440,100);
   listView=CreateWindowW(WC_LISTVIEWW,L"",WS_CHILD|WS_VISIBLE|WS_BORDER|LVS_ICON|LVS_SINGLESEL|LVS_SHOWSELALWAYS,12,56,330,500,h,(HMENU)(INT_PTR)ID_LIST,nullptr,nullptr);
   ListView_SetExtendedListViewStyle(listView,LVS_EX_BORDERSELECT|LVS_EX_DOUBLEBUFFER);images=ImageList_Create(112,142,ILC_COLOR32|ILC_MASK,8,8);ListView_SetImageList(listView,images,LVSIL_NORMAL);
   preview=CreateWindowW(L"STATIC",L"",WS_CHILD|WS_VISIBLE|WS_BORDER|SS_OWNERDRAW,354,56,620,500,h,(HMENU)(INT_PTR)ID_PREVIEW,nullptr,nullptr);
   statusBar=CreateWindowW(L"STATIC",L"Ready",WS_CHILD|WS_VISIBLE|SS_LEFT,14,570,950,24,h,(HMENU)(INT_PTR)ID_STATUS,nullptr,nullptr);
   for(HWND c:{listView,preview,statusBar})SendMessageW(c,WM_SETFONT,(WPARAM)fontHandle,TRUE);Status();return 0;}
  case WM_SIZE:{int x=LOWORD(l),y=HIWORD(l);if(listView)MoveWindow(listView,12,56,330,y-100,TRUE);if(preview)MoveWindow(preview,354,56,x-366,y-100,TRUE);if(statusBar)MoveWindow(statusBar,14,y-34,x-28,24,TRUE);return 0;}
- case WM_COMMAND:switch(LOWORD(w)){case ID_ADD:Add();return 0;case ID_REMOVE:Remove();return 0;case ID_UP:Move(-1);return 0;case ID_DOWN:Move(1);return 0;}break;
+ case WM_COMMAND:switch(LOWORD(w)){case ID_ADD:Add();return 0;case ID_REMOVE:Remove();return 0;case ID_UP:Move(-1);return 0;case ID_DOWN:Move(1);return 0;case ID_EXPORT:ExportPdf();return 0;}break;
  case WM_NOTIFY:if(((LPNMHDR)l)->idFrom==ID_LIST&&((LPNMHDR)l)->code==LVN_ITEMCHANGED){selected=ListView_GetNextItem(listView,-1,LVNI_SELECTED);InvalidateRect(preview,nullptr,TRUE);Status();}break;
  case WM_DRAWITEM:if(w==ID_PREVIEW){Draw((DRAWITEMSTRUCT*)l);return TRUE;}break;
  case WM_DESTROY:if(images)ImageList_Destroy(images);if(fontHandle)DeleteObject(fontHandle);PostQuitMessage(0);return 0;
