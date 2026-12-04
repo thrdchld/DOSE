@@ -194,7 +194,7 @@ bool SetWiaProperty(IDispatch* item,const wchar_t* propertyName,LONG value){
  if(ok&&property){VARIANT v;VariantInit(&v);v.vt=VT_I4;v.lVal=value;ok=SetDispatchValue(property,L"Value",&v);property->Release();}
  properties.pdispVal->Release();VariantClear(&properties);return ok;
 }
-bool bool ScanFromWia(){
+bool ScanFromWia(){
  CLSID clsid;HRESULT hr=CLSIDFromProgID(L"WIA.CommonDialog",&clsid);
  if(FAILED(hr)){MessageBoxW(wnd,L"Windows Image Acquisition is not available on this computer.",L"Scan",MB_OK|MB_ICONWARNING);return false;}
  IDispatch* dialog=nullptr;hr=CoCreateInstance(clsid,nullptr,CLSCTX_LOCAL_SERVER|CLSCTX_INPROC_SERVER,IID_IDispatch,(void**)&dialog);
