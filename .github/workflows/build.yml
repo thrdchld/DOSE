@@ -11,6 +11,9 @@ jobs:
   build:
     name: Build native Win32 x86
     runs-on: windows-2022
+    env:
+      WINDOWS_CERTIFICATE_BASE64: ${{ secrets.WINDOWS_CERTIFICATE_BASE64 }}
+      WINDOWS_CERTIFICATE_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
     steps:
       - uses: actions/checkout@v4
       - name: Configure MSVC x86 environment
@@ -25,7 +28,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "Native x86 build failed." }
           if (-not (Test-Path "build/ScanAndPdfArranger.exe")) { throw "Executable was not produced." }
       - name: Sign executable
-        if: ${{ secrets.WINDOWS_CERTIFICATE_BASE64 != '' && secrets.WINDOWS_CERTIFICATE_PASSWORD != '' }}
+        if: ${{ env.WINDOWS_CERTIFICATE_BASE64 != '' && env.WINDOWS_CERTIFICATE_PASSWORD != '' }}
         shell: pwsh
         env:
           WINDOWS_CERTIFICATE_BASE64: ${{ secrets.WINDOWS_CERTIFICATE_BASE64 }}
@@ -44,7 +47,7 @@ jobs:
             Remove-Item $certPath -Force -ErrorAction SilentlyContinue
           }
       - name: Report unsigned build
-        if: ${{ secrets.WINDOWS_CERTIFICATE_BASE64 == '' || secrets.WINDOWS_CERTIFICATE_PASSWORD == '' }}
+        if: ${{ env.WINDOWS_CERTIFICATE_BASE64 == '' || env.WINDOWS_CERTIFICATE_PASSWORD == '' }}
         shell: pwsh
         run: |
           Write-Host "No trusted code-signing certificate configured. The executable will be packaged unsigned."
