@@ -82,8 +82,20 @@ bool EncodeJpeg(const std::wstring& path,std::vector<BYTE>& data,REAL& widthPt,R
 }
 bool WritePdf(const std::wstring& filename,ULONG quality){
  if(pages.empty())return false;
- struct PdfPage{std::vector<BYTE> jpg;REAL w,h;UINT pixelW,pixelH;};std::vector<PdfPage> prepared;prepared.reserve(pages.size());
- for(const auto& page:pages){PdfPage p{};if(!EncodeJpeg(page.path,p.jpg,p.w,p.h,quality))return false;Image dims(page.path.c_str());p.pixelW=dims.GetWidth();p.pixelH=dims.GetHeight();prepared.push_back(std::move(p));}
+ struct PdfPage{std::vector<BYTE> jpg;REAL pageW,pageH,drawX,drawY,drawW,drawH;UINT pixelW,pixelH;};std::vector<PdfPage> prepared;prepared.reserve(pages.size());
+ for(const auto& page:pages){
+   PdfPage p{};REAL sourceW=0,sourceH=0;
+   if(!EncodeJpeg(page.path,p.jpg,sourceW,sourceH,quality))return false;
+   Image dims(page.path.c_str());p.pixelW=dims.GetWidth();p.pixelH=dims.GetHeight();
+   if(!p.pixelW||!p.pixelH)return false;
+   const REAL a4PortraitW=595.276f,a4PortraitH=841.890f;
+   if(p.pixelW>p.pixelH){p.pageW=a4PortraitH;p.pageH=a4PortraitW;}
+   else{p.pageW=a4PortraitW;p.pageH=a4PortraitH;}
+   REAL scale=(std::min)(p.pageW/(REAL)p.pixelW,p.pageH/(REAL)p.pixelH);
+   p.drawW=p.pixelW*scale;p.drawH=p.pixelH*scale;
+   p.drawX=(p.pageW-p.drawW)/2.0f;p.drawY=(p.pageH-p.drawH)/2.0f;
+   prepared.push_back(std::move(p));
+  }
  std::wstring tempPath=filename+L".tmp";std::ofstream out(tempPath,std::ios::binary|std::ios::trunc);if(!out)return false;
  std::vector<unsigned long long> offsets(3+prepared.size()*3,0);
  auto object=[&](int id,const std::string& body){offsets[id]=(unsigned long long)out.tellp();out<<id<<" 0 obj\n"<<body<<"\nendobj\n";};
@@ -94,12 +106,12 @@ bool WritePdf(const std::wstring& filename,ULONG quality){
  kids<<"] >>";object(2,kids.str());
  for(size_t i=0;i<prepared.size();++i){
   int pageId=3+(int)i*3,imageId=pageId+1,contentId=pageId+2;const auto& p=prepared[i];
-  std::ostringstream pageBody;pageBody<<"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 "<<std::fixed<<std::setprecision(3)<<p.w<<" "<<p.h<<"] /Resources << /XObject << /Im0 "<<imageId<<" 0 R >> >> /Contents "<<contentId<<" 0 R >>";
+  std::ostringstream pageBody;pageBody<<"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 "<<std::fixed<<std::setprecision(3)<<p.pageW<<" "<<p.pageH<<"] /Resources << /XObject << /Im0 "<<imageId<<" 0 R >> >> /Contents "<<contentId<<" 0 R >>";
   object(pageId,pageBody.str());
   offsets[imageId]=(unsigned long long)out.tellp();
   out<<imageId<<" 0 obj\n<< /Type /XObject /Subtype /Image /Width "<<p.pixelW<<" /Height "<<p.pixelH<<" /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length "<<p.jpg.size()<<" >>\nstream\n";
   out.write((const char*)p.jpg.data(),(std::streamsize)p.jpg.size());out<<"\nendstream\nendobj\n";
-  std::ostringstream content;content<<std::fixed<<std::setprecision(3)<<"q\n"<<p.w<<" 0 0 "<<p.h<<" 0 0 cm\n/Im0 Do\nQ\n";std::string stream=content.str();
+  std::ostringstream content;content<<std::fixed<<std::setprecision(3)<<"q\n"<<p.drawW<<" 0 0 "<<p.drawH<<" "<<p.drawX<<" "<<p.drawY<<" cm\n/Im0 Do\nQ\n";std::string stream=content.str();
   offsets[contentId]=(unsigned long long)out.tellp();out<<contentId<<" 0 obj\n<< /Length "<<stream.size()<<" >>\nstream\n"<<stream<<"endstream\nendobj\n";
  }
  unsigned long long xref=(unsigned long long)out.tellp();out<<"xref\n0 "<<offsets.size()<<"\n0000000000 65535 f \n";
