@@ -13,7 +13,7 @@ A lightweight portable Windows desktop application for arranging image pages and
 **Compatibility note:** setting the Windows 7 API target and building x86 does not prove runtime compatibility. A real Windows 7 SP1 x86 test is still required before support can be marked verified. Scanner operation also depends on a compatible scanner driver installed in Windows.
 
 ## Current milestone
-- Import multiple JPG, JPEG, PNG, BMP, TIF, and TIFF images
+- Import multiple JPG, JPEG, PNG, BMP, TIF, and TIFF images through the file picker or by dragging files into the application
 - Thumbnail page list and selected-page preview
 - Remove a page
 - Rotate the selected page 90 degrees clockwise or counterclockwise
