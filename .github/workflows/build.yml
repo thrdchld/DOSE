@@ -24,6 +24,30 @@ jobs:
           cl /nologo /EHsc /std:c++17 /O2 /MT /DUNICODE /D_UNICODE /D_WIN32_WINNT=0x0601 /DWINVER=0x0601 src/main.cpp /link /NOLOGO /SUBSYSTEM:WINDOWS,6.01 /MANIFEST:EMBED /MANIFESTINPUT:src/app.manifest /OUT:build/ScanAndPdfArranger.exe comctl32.lib gdiplus.lib comdlg32.lib shlwapi.lib ole32.lib oleaut32.lib user32.lib gdi32.lib
           if ($LASTEXITCODE -ne 0) { throw "Native x86 build failed." }
           if (-not (Test-Path "build/ScanAndPdfArranger.exe")) { throw "Executable was not produced." }
+      - name: Sign executable
+        if: ${{ secrets.WINDOWS_CERTIFICATE_BASE64 != '' && secrets.WINDOWS_CERTIFICATE_PASSWORD != '' }}
+        shell: pwsh
+        env:
+          WINDOWS_CERTIFICATE_BASE64: ${{ secrets.WINDOWS_CERTIFICATE_BASE64 }}
+          WINDOWS_CERTIFICATE_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
+        run: |
+          $certPath = Join-Path $env:RUNNER_TEMP "codesign.pfx"
+          try {
+            [IO.File]::WriteAllBytes($certPath, [Convert]::FromBase64String($env:WINDOWS_CERTIFICATE_BASE64))
+            $signtool = (Get-Command signtool.exe -ErrorAction Stop).Source
+            & $signtool sign /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 /f $certPath /p $env:WINDOWS_CERTIFICATE_PASSWORD build/ScanAndPdfArranger.exe
+            if ($LASTEXITCODE -ne 0) { throw "Authenticode signing failed." }
+            & $signtool verify /pa /v build/ScanAndPdfArranger.exe
+            if ($LASTEXITCODE -ne 0) { throw "Authenticode signature verification failed." }
+          }
+          finally {
+            Remove-Item $certPath -Force -ErrorAction SilentlyContinue
+          }
+      - name: Report unsigned build
+        if: ${{ secrets.WINDOWS_CERTIFICATE_BASE64 == '' || secrets.WINDOWS_CERTIFICATE_PASSWORD == '' }}
+        shell: pwsh
+        run: |
+          Write-Host "No trusted code-signing certificate configured. The executable will be packaged unsigned."
       - name: Package portable ZIP
         shell: pwsh
         run: |
