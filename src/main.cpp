@@ -213,16 +213,19 @@ bool ScanFromWia(LONG intent,LONG dpi){
   item->Release();device.pdispVal->Release();VariantClear(&device);
   MessageBoxW(wnd,L"The selected scanner driver does not accept one or more requested settings. Try Driver default or another resolution.",L"Scan settings",MB_OK|MB_ICONWARNING);return false;
  }
- VARIANT transferArg;VariantInit(&transferArg);transferArg.vt=VT_BSTR;transferArg.bstrVal=SysAllocString(L"{B96B3CAE-0728-11D3-9D7B-0000F81EF32E}");
- VARIANT imageResult;VariantInit(&imageResult);bool transferred=InvokeDispatch(item,L"Transfer",DISPATCH_METHOD,&imageResult,&transferArg,1);
- VariantClear(&transferArg);item->Release();device.pdispVal->Release();VariantClear(&device);
- if(!transferred||imageResult.vt!=VT_DISPATCH||!imageResult.pdispVal){VariantClear(&imageResult);MessageBoxW(wnd,L"The scanner did not return an image. The device may require its own scan dialog.",L"Scan",MB_OK|MB_ICONWARNING);return false;}
- wchar_t tempDir[MAX_PATH]={},tempName[MAX_PATH]={};GetTempPathW(MAX_PATH,tempDir);GetTempFileNameW(tempDir,L"SPA",0,tempName);
- std::wstring output=tempName;DeleteFileW(tempName);output+=L".jpg";
- VARIANT saveArg;VariantInit(&saveArg);saveArg.vt=VT_BSTR;saveArg.bstrVal=SysAllocString(output.c_str());
- bool saved=InvokeDispatch(imageResult.pdispVal,L"SaveFile",DISPATCH_METHOD,nullptr,&saveArg,1);
- VariantClear(&saveArg);VariantClear(&imageResult);
- if(!saved||GetFileAttributesW(output.c_str())==INVALID_FILE_ATTRIBUTES){DeleteFileW(output.c_str());MessageBoxW(wnd,L"The scanner image could not be saved.",L"Scan",MB_OK|MB_ICONWARNING);return false;}
+ wchar_t tempDir[MAX_PATH]={},tempName[MAX_PATH]={};GetTempPathW(MAX_PATH,tempDir);
+ if(!GetTempFileNameW(tempDir,L"SPA",0,tempName)){item->Release();device.pdispVal->Release();VariantClear(&device);MessageBoxW(wnd,L"Could not create a temporary scan file.",L"Scan",MB_OK|MB_ICONWARNING);return false;}
+ std::wstring output=tempName;DeleteFileW(tempName);output+=L".bmp";
+ // IDispatch reverses positional arguments: Transfer(filename, asyncTransfer).
+ VARIANT transferArgs[2];for(auto& v:transferArgs)VariantInit(&v);
+ transferArgs[1].vt=VT_BSTR;transferArgs[1].bstrVal=SysAllocString(output.c_str());
+ transferArgs[0].vt=VT_BOOL;transferArgs[0].boolVal=VARIANT_FALSE;
+ bool transferred=InvokeDispatch(item,L"Transfer",DISPATCH_METHOD,nullptr,transferArgs,2);
+ for(auto& v:transferArgs)VariantClear(&v);
+ item->Release();device.pdispVal->Release();VariantClear(&device);
+ if(!transferred||GetFileAttributesW(output.c_str())==INVALID_FILE_ATTRIBUTES){
+  DeleteFileW(output.c_str());MessageBoxW(wnd,L"The scanner transfer failed. The device may require its own scan dialog or may not support direct WIA transfer.",L"Scan",MB_OK|MB_ICONWARNING);return false;
+ }
  pages.push_back({output,BaseName(output)});Rebuild((int)pages.size()-1);return true;
 }
 
