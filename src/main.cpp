@@ -22,7 +22,7 @@ using namespace Gdiplus;
 #pragma comment(lib,"shlwapi.lib")
 #pragma comment(lib,"ole32.lib")
 namespace {
-enum { ID_ADD=1001, ID_REMOVE, ID_UP, ID_DOWN, ID_LIST=1100, ID_PREVIEW, ID_STATUS, ID_EXPORT, ID_SCAN, ID_ROTATE_LEFT, ID_ROTATE_RIGHT, ID_CROP };
+enum { ID_ADD=1001, ID_REMOVE, ID_UP, ID_DOWN, ID_LIST=1100, ID_PREVIEW, ID_STATUS, ID_EXPORT, ID_SCAN, ID_ROTATE_LEFT, ID_ROTATE_RIGHT, ID_CROP, ID_SCAN_COLOR=1201, ID_SCAN_GRAY, ID_SCAN_TEXT, ID_SCAN_DEFAULT };
 struct Page { std::wstring path,name; };
 std::vector<Page> pages;
 HWND wnd,listView,preview,statusBar;
@@ -167,14 +167,14 @@ bool InvokeDispatch(IDispatch* d,const wchar_t* name,WORD flags,VARIANT* result,
  DISPID id;if(FAILED(GetDispId(d,name,&id)))return false;DISPPARAMS dp{};dp.rgvarg=args;dp.cArgs=count;EXCEPINFO ex{};UINT err=0;
  HRESULT hr=d->Invoke(id,IID_NULL,LOCALE_USER_DEFAULT,flags,&dp,result,&ex,&err);if(ex.bstrDescription)SysFreeString(ex.bstrDescription);return SUCCEEDED(hr);
 }
-bool ScanFromWia(){
+bool ScanFromWia(LONG intent){
  CLSID clsid;HRESULT hr=CLSIDFromProgID(L"WIA.CommonDialog",&clsid);
  if(FAILED(hr)){MessageBoxW(wnd,L"Windows Image Acquisition is not available on this computer.",L"Scan",MB_OK|MB_ICONWARNING);return false;}
  IDispatch* dialog=nullptr;hr=CoCreateInstance(clsid,nullptr,CLSCTX_LOCAL_SERVER|CLSCTX_INPROC_SERVER,IID_IDispatch,(void**)&dialog);
  if(FAILED(hr)||!dialog){MessageBoxW(wnd,L"Could not start the Windows scanner service. Check that a scanner driver is installed.",L"Scan",MB_OK|MB_ICONWARNING);return false;}
  VARIANT args[7];for(auto& v:args)VariantInit(&v);
  args[6].vt=VT_I4;args[6].lVal=1; // Scanner device
- args[5].vt=VT_I4;args[5].lVal=0; // Unspecified intent
+ args[5].vt=VT_I4;args[5].lVal=intent; // Selected WIA image intent
  args[4].vt=VT_I4;args[4].lVal=0; // Minimize quality bias
  args[3].vt=VT_BSTR;args[3].bstrVal=SysAllocString(L"{B96B3CAE-0728-11D3-9D7B-0000F81EF32E}"); // JPEG
  args[2].vt=VT_BOOL;args[2].boolVal=VARIANT_FALSE;
@@ -191,6 +191,20 @@ bool ScanFromWia(){
  VariantClear(&saveArg);VariantClear(&result);
  if(!saved||GetFileAttributesW(output.c_str())==INVALID_FILE_ATTRIBUTES){DeleteFileW(output.c_str());MessageBoxW(wnd,L"The scanner did not return an image.",L"Scan",MB_OK|MB_ICONWARNING);return false;}
  pages.push_back({output,BaseName(output)});Rebuild((int)pages.size()-1);return true;
+}
+
+void ShowScanMenu(){
+ HMENU menu=CreatePopupMenu();if(!menu)return;
+ AppendMenuW(menu,MF_STRING,ID_SCAN_COLOR,L"Color");
+ AppendMenuW(menu,MF_STRING,ID_SCAN_GRAY,L"Grayscale");
+ AppendMenuW(menu,MF_STRING,ID_SCAN_TEXT,L"Text / document");
+ AppendMenuW(menu,MF_STRING,ID_SCAN_DEFAULT,L"Driver default");
+ RECT r{};GetWindowRect(GetDlgItem(wnd,ID_SCAN),&r);
+ int choice=TrackPopupMenu(menu,TPM_RETURNCMD|TPM_NONOTIFY|TPM_RIGHTBUTTON,r.left,r.bottom,0,wnd,nullptr);
+ DestroyMenu(menu);
+ LONG intent=0;
+ if(choice==ID_SCAN_COLOR)intent=1;else if(choice==ID_SCAN_GRAY)intent=2;else if(choice==ID_SCAN_TEXT)intent=4;else if(choice!=ID_SCAN_DEFAULT)return;
+ ScanFromWia(intent);
 }
 
 void Draw(DRAWITEMSTRUCT* d){
@@ -212,7 +226,7 @@ LRESULT CALLBACK Proc(HWND h,UINT m,WPARAM w,LPARAM l){
   statusBar=CreateWindowW(L"STATIC",L"Ready",WS_CHILD|WS_VISIBLE|SS_LEFT,14,570,950,24,h,(HMENU)(INT_PTR)ID_STATUS,nullptr,nullptr);
   for(HWND c:{listView,preview,statusBar})SendMessageW(c,WM_SETFONT,(WPARAM)fontHandle,TRUE);oldPreviewProc=(WNDPROC)SetWindowLongPtrW(preview,GWLP_WNDPROC,(LONG_PTR)PreviewProc);Status();return 0;}
  case WM_SIZE:{int x=LOWORD(l),y=HIWORD(l);if(listView)MoveWindow(listView,12,56,330,y-100,TRUE);if(preview)MoveWindow(preview,354,56,x-366,y-100,TRUE);if(statusBar)MoveWindow(statusBar,14,y-34,x-28,24,TRUE);return 0;}
- case WM_COMMAND:switch(LOWORD(w)){case ID_ADD:Add();return 0;case ID_REMOVE:Remove();return 0;case ID_UP:Move(-1);return 0;case ID_DOWN:Move(1);return 0;case ID_EXPORT:ExportPdf();return 0;case ID_SCAN:ScanFromWia();return 0;case ID_ROTATE_LEFT:RotatePage(false);return 0;case ID_ROTATE_RIGHT:RotatePage(true);return 0;case ID_CROP:BeginCrop();return 0;}break;
+ case WM_COMMAND:switch(LOWORD(w)){case ID_ADD:Add();return 0;case ID_REMOVE:Remove();return 0;case ID_UP:Move(-1);return 0;case ID_DOWN:Move(1);return 0;case ID_EXPORT:ExportPdf();return 0;case ID_SCAN:ShowScanMenu();return 0;case ID_ROTATE_LEFT:RotatePage(false);return 0;case ID_ROTATE_RIGHT:RotatePage(true);return 0;case ID_CROP:BeginCrop();return 0;}break;
  case WM_NOTIFY:if(((LPNMHDR)l)->idFrom==ID_LIST&&((LPNMHDR)l)->code==LVN_ITEMCHANGED){selected=ListView_GetNextItem(listView,-1,LVNI_SELECTED);InvalidateRect(preview,nullptr,TRUE);Status();}break;
  case WM_DRAWITEM:if(w==ID_PREVIEW){Draw((DRAWITEMSTRUCT*)l);return TRUE;}break;
  case WM_DESTROY:if(images)ImageList_Destroy(images);if(fontHandle)DeleteObject(fontHandle);PostQuitMessage(0);return 0;
