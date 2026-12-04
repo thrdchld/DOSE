@@ -54,7 +54,7 @@ void AddFiles(const std::vector<std::wstring>& paths){
 }
 void Add(){
  wchar_t b[32768]={};OPENFILENAMEW o{};o.lStructSize=sizeof(o);o.hwndOwner=wnd;
- o.lpstrFilter=L"Image files (*.jpg;*.jpeg;*.png;*.bmp;*.tif;*.tiff)\\0*.jpg;*.jpeg;*.png;*.bmp;*.tif;*.tiff\\0All files\\0*.*\\0";
+ o.lpstrFilter=L"Image files (*.jpg;*.jpeg;*.png;*.bmp;*.tif;*.tiff)\0*.jpg;*.jpeg;*.png;*.bmp;*.tif;*.tiff\0All files\0*.*\0";
  o.lpstrFile=b;o.nMaxFile=32768;o.lpstrTitle=L"Add images";o.Flags=OFN_EXPLORER|OFN_FILEMUSTEXIST|OFN_ALLOWMULTISELECT|OFN_HIDEREADONLY;
  if(!GetOpenFileNameW(&o))return;
  std::wstring first=b;wchar_t* p=b+first.size()+1;std::vector<std::wstring> paths;
@@ -280,7 +280,7 @@ LRESULT CALLBACK Proc(HWND h,UINT m,WPARAM w,LPARAM l){
  case WM_COMMAND:switch(LOWORD(w)){case ID_ADD:Add();return 0;case ID_REMOVE:Remove();return 0;case ID_UP:Move(-1);return 0;case ID_DOWN:Move(1);return 0;case ID_EXPORT:ExportPdf();return 0;case ID_SCAN:ShowScanMenu();return 0;case ID_ROTATE_LEFT:RotatePage(false);return 0;case ID_ROTATE_RIGHT:RotatePage(true);return 0;case ID_CROP:BeginCrop();return 0;}break;
  case WM_DROPFILES:{
   HDROP drop=(HDROP)w;UINT count=DragQueryFileW(drop,0xFFFFFFFF,nullptr,0);std::vector<std::wstring> dropped;dropped.reserve(count);
-  for(UINT i=0;i<count;++i){UINT length=DragQueryFileW(drop,i,nullptr,0);if(!length)continue;std::wstring path(length+1,L'\\0');DragQueryFileW(drop,i,&path[0],length+1);path.resize(length);dropped.push_back(path);}
+  for(UINT i=0;i<count;++i){UINT length=DragQueryFileW(drop,i,nullptr,0);if(!length)continue;std::wstring path(length+1,L'\0');DragQueryFileW(drop,i,&path[0],length+1);path.resize(length);dropped.push_back(path);}
   DragFinish(drop);AddFiles(dropped);return 0;}
  case WM_NOTIFY:if(((LPNMHDR)l)->idFrom==ID_LIST&&((LPNMHDR)l)->code==LVN_ITEMCHANGED){selected=ListView_GetNextItem(listView,-1,LVNI_SELECTED);InvalidateRect(preview,nullptr,TRUE);Status();}break;
  case WM_DRAWITEM:if(w==ID_PREVIEW){Draw((DRAWITEMSTRUCT*)l);return TRUE;}break;
