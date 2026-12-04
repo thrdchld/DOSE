@@ -18,8 +18,9 @@ A lightweight portable Windows desktop application for arranging image pages and
 - Remove a page
 - Move a page up or down
 - Export arranged pages as a multi-page PDF (each source image becomes one page; pages are JPEG-compressed)
+- Acquire a scan through the Windows Image Acquisition (WIA) automation dialog, when a compatible scanner driver is installed
 
-Not implemented yet: scanner acquisition (WIA/TWAIN), PDF export, crop/rotate, scan profiles, and scanner settings.
+Not implemented yet: explicit DPI/color presets, crop/rotate, scan profiles, and advanced scanner settings. Available scan options depend on the installed scanner driver and its WIA interface.
 
 OCR is intentionally excluded. The interface is English-only, with no localization system or language selector.
 
