@@ -16,6 +16,7 @@ A lightweight portable Windows desktop application for arranging image pages and
 - Import multiple JPG, JPEG, PNG, BMP, TIF, and TIFF images
 - Thumbnail page list and selected-page preview
 - Remove a page
+- Rotate the selected page 90 degrees clockwise or counterclockwise
 - Move a page up or down
 - Export arranged pages as a multi-page PDF (each source image becomes one page; pages are JPEG-compressed)
 - Acquire a scan through the Windows Image Acquisition (WIA) automation dialog, when a compatible scanner driver is installed
