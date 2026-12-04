@@ -73,9 +73,9 @@ bool EncodeJpeg(const std::wstring& path,std::vector<BYTE>& data,REAL& widthPt,R
 }
 bool WritePdf(const std::wstring& filename){
  if(pages.empty())return false;
- struct PdfPage{std::vector<BYTE> jpg;REAL w,h;};std::vector<PdfPage> prepared;prepared.reserve(pages.size());
- for(const auto& page:pages){PdfPage p{};if(!EncodeJpeg(page.path,p.jpg,p.w,p.h))return false;prepared.push_back(std::move(p));}
- std::ofstream out(filename,std::ios::binary|std::ios::trunc);if(!out)return false;
+ struct PdfPage{std::vector<BYTE> jpg;REAL w,h;UINT pixelW,pixelH;};std::vector<PdfPage> prepared;prepared.reserve(pages.size());
+ for(const auto& page:pages){PdfPage p{};if(!EncodeJpeg(page.path,p.jpg,p.w,p.h))return false;Image dims(page.path.c_str());p.pixelW=dims.GetWidth();p.pixelH=dims.GetHeight();prepared.push_back(std::move(p));}
+ std::wstring tempPath=filename+L".tmp";std::ofstream out(tempPath,std::ios::binary|std::ios::trunc);if(!out)return false;
  std::vector<unsigned long long> offsets(3+prepared.size()*3,0);
  auto object=[&](int id,const std::string& body){offsets[id]=(unsigned long long)out.tellp();out<<id<<" 0 obj\n"<<body<<"\nendobj\n";};
  out<<"%PDF-1.4\n%\xE2\xE3\xCF\xD3\n";
@@ -88,20 +88,20 @@ bool WritePdf(const std::wstring& filename){
   std::ostringstream pageBody;pageBody<<"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 "<<std::fixed<<std::setprecision(3)<<p.w<<" "<<p.h<<"] /Resources << /XObject << /Im0 "<<imageId<<" 0 R >> >> /Contents "<<contentId<<" 0 R >>";
   object(pageId,pageBody.str());
   offsets[imageId]=(unsigned long long)out.tellp();
-  out<<imageId<<" 0 obj\n<< /Type /XObject /Subtype /Image /Width "<<(int)(p.w*96/72+0.5f)<<" /Height "<<(int)(p.h*96/72+0.5f)<<" /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length "<<p.jpg.size()<<" >>\nstream\n";
+  out<<imageId<<" 0 obj\n<< /Type /XObject /Subtype /Image /Width "<<p.pixelW<<" /Height "<<p.pixelH<<" /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length "<<p.jpg.size()<<" >>\nstream\n";
   out.write((const char*)p.jpg.data(),(std::streamsize)p.jpg.size());out<<"\nendstream\nendobj\n";
   std::ostringstream content;content<<std::fixed<<std::setprecision(3)<<"q\n"<<p.w<<" 0 0 "<<p.h<<" 0 0 cm\n/Im0 Do\nQ\n";std::string stream=content.str();
   offsets[contentId]=(unsigned long long)out.tellp();out<<contentId<<" 0 obj\n<< /Length "<<stream.size()<<" >>\nstream\n"<<stream<<"endstream\nendobj\n";
  }
  unsigned long long xref=(unsigned long long)out.tellp();out<<"xref\n0 "<<offsets.size()<<"\n0000000000 65535 f \n";
  for(size_t i=1;i<offsets.size();++i)out<<std::setw(10)<<std::setfill('0')<<offsets[i]<<" 00000 n \n";
- out<<"trailer\n<< /Size "<<offsets.size()<<" /Root 1 0 R >>\nstartxref\n"<<xref<<"\n%%EOF\n";out.flush();return out.good();
+ out<<"trailer\n<< /Size "<<offsets.size()<<" /Root 1 0 R >>\nstartxref\n"<<xref<<"\n%%EOF\n";out.flush();bool ok=out.good();out.close();if(!ok){DeleteFileW(tempPath.c_str());return false;}if(!MoveFileExW(tempPath.c_str(),filename.c_str(),MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH)){DeleteFileW(tempPath.c_str());return false;}return true;
 }
 void ExportPdf(){
  if(pages.empty()){MessageBoxW(wnd,L"Add at least one image before exporting.",L"Export PDF",MB_OK|MB_ICONINFORMATION);return;}
  wchar_t file[MAX_PATH]=L"ScannedDocument.pdf";OPENFILENAMEW o{};o.lStructSize=sizeof(o);o.hwndOwner=wnd;o.lpstrFilter=L"PDF files (*.pdf)\0*.pdf\0All files (*.*)\0*.*\0";o.lpstrFile=file;o.nMaxFile=MAX_PATH;o.lpstrDefExt=L"pdf";o.lpstrTitle=L"Export PDF";o.Flags=OFN_OVERWRITEPROMPT|OFN_PATHMUSTEXIST;
  if(!GetSaveFileNameW(&o))return;
- if(!WritePdf(file)){DeleteFileW(file);MessageBoxW(wnd,L"PDF export failed. Check that all source images are accessible and try again.",L"Export PDF",MB_OK|MB_ICONERROR);return;}
+ if(!WritePdf(file)){MessageBoxW(wnd,L"PDF export failed. Check that all source images are accessible and try again.",L"Export PDF",MB_OK|MB_ICONERROR);return;}
  MessageBoxW(wnd,L"PDF exported successfully.",L"Export PDF",MB_OK|MB_ICONINFORMATION);
 }
 
