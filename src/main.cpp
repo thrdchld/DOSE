@@ -467,6 +467,7 @@ int CropHandleAt(int x,int y){
  if(abs(x-cropRect.right)<=t&&y>=cropRect.top&&y<=cropRect.bottom)return CROP_RIGHT;
  if(abs(y-cropRect.top)<=t&&x>=cropRect.left&&x<=cropRect.right)return CROP_TOP;
  if(abs(y-cropRect.bottom)<=t&&x>=cropRect.left&&x<=cropRect.right)return CROP_BOTTOM;
+ if(x>cropRect.left+t&&x<cropRect.right-t&&y>cropRect.top+t&&y<cropRect.bottom-t)return CROP_MOVE;
  return CROP_NONE;
 }
 LPCWSTR CropCursorName(int hit){
