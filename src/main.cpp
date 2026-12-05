@@ -205,10 +205,10 @@ bool EncodeJpeg(const std::wstring& path,std::vector<BYTE>& data,REAL& widthPt,R
  }else ok=false;
  stream->Release();return ok;
 }
-bool WritePdf(const std::wstring& filename,ULONG quality){
- if(pages.empty())return false;
- struct PdfPage{std::vector<BYTE> jpg;REAL pageW,pageH,drawX,drawY,drawW,drawH;UINT pixelW,pixelH;};std::vector<PdfPage> prepared;prepared.reserve(pages.size());
- for(const auto& page:pages){
+bool WritePdf(const std::wstring& filename,ULONG quality,const std::vector<Page>* sourcePages=nullptr){
+ const std::vector<Page>& items=sourcePages?*sourcePages:pages;if(items.empty())return false;
+ struct PdfPage{std::vector<BYTE> jpg;REAL pageW,pageH,drawX,drawY,drawW,drawH;UINT pixelW,pixelH;};std::vector<PdfPage> prepared;prepared.reserve(items.size());
+ for(const auto& page:items){
    PdfPage p{};REAL sourceW=0,sourceH=0;
    if(!EncodeJpeg(page.path,p.jpg,sourceW,sourceH,quality))return false;
    Image dims(page.path.c_str());p.pixelW=dims.GetWidth();p.pixelH=dims.GetHeight();
@@ -440,19 +440,40 @@ LRESULT CALLBACK PreviewProc(HWND h,UINT m,WPARAM w,LPARAM l){
 
 void ExportPdf(){
  if(pages.empty()){MessageBoxW(wnd,L"Add at least one image before exporting.",L"Export PDF",MB_OK|MB_ICONINFORMATION);return;}
+ std::vector<Page> exportPages;std::vector<int> ids=SelectedPageIndices();
+ if(ids.empty())exportPages=pages;else for(int i:ids)if(i>=0&&i<(int)pages.size())exportPages.push_back(pages[i]);
  HMENU menu=CreatePopupMenu();if(!menu)return;
- AppendMenuW(menu,MF_STRING,1,L"High quality (90) - larger file");
- AppendMenuW(menu,MF_STRING,2,L"Balanced (80)");
- AppendMenuW(menu,MF_STRING,3,L"Smaller file (65)");
+ AppendMenuW(menu,MF_STRING,1,L"Merged PDF - High quality (90)");
+ AppendMenuW(menu,MF_STRING,2,L"Merged PDF - Balanced (80)");
+ AppendMenuW(menu,MF_STRING,3,L"Merged PDF - Smaller (65)");
+ AppendMenuW(menu,MF_SEPARATOR,0,nullptr);
+ AppendMenuW(menu,MF_STRING,4,L"Separate PDFs - High quality (90)");
+ AppendMenuW(menu,MF_STRING,5,L"Separate PDFs - Balanced (80)");
+ AppendMenuW(menu,MF_STRING,6,L"Separate PDFs - Smaller (65)");
  RECT r{};GetWindowRect(GetDlgItem(wnd,ID_EXPORT),&r);
  int choice=TrackPopupMenu(menu,TPM_RETURNCMD|TPM_NONOTIFY|TPM_RIGHTBUTTON,r.left,r.bottom,0,wnd,nullptr);DestroyMenu(menu);
  if(!choice)return;
- ULONG quality=choice==1?90:choice==2?80:65;
+ ULONG quality=((choice-1)%3)==0?90:((choice-1)%3)==1?80:65;
+ if(choice>=4){
+  BROWSEINFOW bi{};bi.hwndOwner=wnd;bi.lpszTitle=L"Choose a folder for separate PDFs";bi.ulFlags=BIF_RETURNONLYFSDIRS|BIF_NEWDIALOGSTYLE;
+  if(!outputFolder.empty()){bi.lpfn=BrowseFolderCallback;bi.lParam=(LPARAM)outputFolder.c_str();}
+  PIDLIST_ABSOLUTE pid=SHBrowseForFolderW(&bi);if(!pid)return;
+  wchar_t folder[MAX_PATH]={};bool got=SHGetPathFromIDListW(pid,folder)!=FALSE;CoTaskMemFree(pid);if(!got)return;
+  outputFolder=folder;SaveOutputFolder();int saved=0,failed=0;
+  for(const auto& page:exportPages){
+   std::wstring stem=page.name;size_t dot=stem.find_last_of(L'.');if(dot!=std::wstring::npos)stem.resize(dot);if(stem.empty())stem=L"Page";
+   std::wstring path=UniqueOutputPath(outputFolder,stem,L".pdf");
+   if(path.empty()||!WritePdf(path,quality,&std::vector<Page>{page})){++failed;if(!path.empty())DeleteFileW(path.c_str());}
+   else ++saved;
+  }
+  wchar_t message[180];swprintf_s(message,L"Saved %d PDF file(s). %d failed.",saved,failed);
+  MessageBoxW(wnd,message,L"Export separate PDFs",MB_OK|(failed?MB_ICONWARNING:MB_ICONINFORMATION));return;
+ }
  wchar_t file[MAX_PATH]=L"ScannedDocument.pdf";OPENFILENAMEW o{};o.lStructSize=sizeof(o);o.hwndOwner=wnd;o.lpstrFilter=L"PDF files (*.pdf)\0*.pdf\0All files (*.*)\0*.*\0";o.lpstrFile=file;o.nMaxFile=MAX_PATH;o.lpstrDefExt=L"pdf";o.lpstrTitle=L"Export PDF";o.Flags=OFN_OVERWRITEPROMPT|OFN_PATHMUSTEXIST;
  if(!outputFolder.empty()&&GetFileAttributesW(outputFolder.c_str())!=INVALID_FILE_ATTRIBUTES)o.lpstrInitialDir=outputFolder.c_str();
  if(!GetSaveFileNameW(&o))return;
  wchar_t exportDir[MAX_PATH];wcscpy_s(exportDir,file);PathRemoveFileSpecW(exportDir);outputFolder=exportDir;SaveOutputFolder();
- if(!WritePdf(file,quality)){MessageBoxW(wnd,L"PDF export failed. Check that all source images are accessible and try again.",L"Export PDF",MB_OK|MB_ICONERROR);return;}
+ if(!WritePdf(file,quality,&exportPages)){MessageBoxW(wnd,L"PDF export failed. Check that all source images are accessible and try again.",L"Export PDF",MB_OK|MB_ICONERROR);return;}
  MessageBoxW(wnd,L"PDF exported successfully.",L"Export PDF",MB_OK|MB_ICONINFORMATION);
 }
 
