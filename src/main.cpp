@@ -9,6 +9,7 @@
 #include <gdiplus.h>
 #include <shlwapi.h>
 #include <shellapi.h>
+#include <shlobj.h>
 #include <oleauto.h>
 #include <string>
 #include <vector>
@@ -23,7 +24,7 @@ using namespace Gdiplus;
 #pragma comment(lib,"shlwapi.lib")
 #pragma comment(lib,"ole32.lib")
 namespace {
-enum { ID_ADD=1001, ID_REMOVE, ID_UP, ID_DOWN, ID_LIST=1100, ID_PREVIEW, ID_STATUS, ID_EXPORT, ID_SCAN, ID_ROTATE_LEFT, ID_ROTATE_RIGHT, ID_CROP, ID_SCAN_COLOR=1201, ID_SCAN_GRAY, ID_SCAN_TEXT, ID_SCAN_DEFAULT, ID_UNDO, ID_REDO };
+enum { ID_ADD=1001, ID_REMOVE, ID_UP, ID_DOWN, ID_LIST=1100, ID_PREVIEW, ID_STATUS, ID_EXPORT, ID_SCAN, ID_ROTATE_LEFT, ID_ROTATE_RIGHT, ID_CROP, ID_SCAN_COLOR=1201, ID_SCAN_GRAY, ID_SCAN_TEXT, ID_SCAN_DEFAULT, ID_UNDO, ID_REDO, ID_SAVE_IMAGES };
 struct Page { std::wstring path,name; };
 std::vector<Page> pages;std::vector<std::vector<Page>> undoHistory,redoHistory;
 HWND wnd,listView,preview,statusBar;
@@ -168,6 +169,45 @@ bool SaveJpeg(Bitmap& source,const std::wstring& output){
  std::vector<BYTE> buffer(size);ImageCodecInfo* codecs=(ImageCodecInfo*)buffer.data();if(GetImageEncoders(count,size,codecs)!=Ok)return false;
  CLSID jpeg={};bool found=false;for(UINT i=0;i<count;++i)if(wcscmp(codecs[i].MimeType,L"image/jpeg")==0){jpeg=codecs[i].Clsid;found=true;break;}
  return found&&source.Save(output.c_str(),&jpeg,nullptr)==Ok;
+}
+bool SavePng(Bitmap& source,const std::wstring& output){
+ UINT count=0,size=0;if(GetImageEncodersSize(&count,&size)!=Ok||!size)return false;
+ std::vector<BYTE> buffer(size);ImageCodecInfo* codecs=(ImageCodecInfo*)buffer.data();if(GetImageEncoders(count,size,codecs)!=Ok)return false;
+ CLSID png={};bool found=false;for(UINT i=0;i<count;++i)if(wcscmp(codecs[i].MimeType,L"image/png")==0){png=codecs[i].Clsid;found=true;break;}
+ return found&&source.Save(output.c_str(),&png,nullptr)==Ok;
+}
+std::wstring UniqueOutputPath(const std::wstring& folder,const std::wstring& stem,const wchar_t* ext){
+ for(int n=1;n<10000;++n){
+  std::wstring suffix=n==1?L"":L" ("+std::to_wstring(n)+L")";
+  std::wstring path=folder+L"\\"+stem+suffix+ext;
+  if(GetFileAttributesW(path.c_str())==INVALID_FILE_ATTRIBUTES)return path;
+ }
+ return L"";
+}
+void ExportImages(){
+ if(pages.empty()){MessageBoxW(wnd,L"Add at least one page before saving images.",L"Save images",MB_OK|MB_ICONINFORMATION);return;}
+ HMENU menu=CreatePopupMenu();if(!menu)return;
+ AppendMenuW(menu,MF_STRING,1,L"JPEG images");
+ AppendMenuW(menu,MF_STRING,2,L"PNG images");
+ RECT r{};GetWindowRect(GetDlgItem(wnd,ID_SAVE_IMAGES),&r);
+ int choice=TrackPopupMenu(menu,TPM_RETURNCMD|TPM_NONOTIFY|TPM_RIGHTBUTTON,r.left,r.bottom,0,wnd,nullptr);DestroyMenu(menu);
+ if(!choice)return;
+ BROWSEINFOW bi{};bi.hwndOwner=wnd;bi.lpszTitle=L"Choose an output folder";bi.ulFlags=BIF_RETURNONLYFSDIRS|BIF_NEWDIALOGSTYLE;
+ PIDLIST_ABSOLUTE pid=SHBrowseForFolderW(&bi);if(!pid)return;
+ wchar_t folder[MAX_PATH]={};bool got=SHGetPathFromIDListW(pid,folder)!=FALSE;CoTaskMemFree(pid);if(!got)return;
+ std::vector<int> ids=SelectedPageIndices();if(ids.empty()){for(int i=0;i<(int)pages.size();++i)ids.push_back(i);}
+ int saved=0,failed=0;
+ for(int i:ids){
+  if(i<0||i>=(int)pages.size())continue;
+  std::wstring stem=pages[i].name;size_t dot=stem.find_last_of(L'.');if(dot!=std::wstring::npos)stem.resize(dot);if(stem.empty())stem=L"Page";
+  const wchar_t* ext=choice==1?L".jpg":L".png";std::wstring output=UniqueOutputPath(folder,stem,ext);
+  if(output.empty()){++failed;continue;}
+  Bitmap source(pages[i].path.c_str());if(source.GetLastStatus()!=Ok){++failed;continue;}
+  bool ok=choice==1?SaveJpeg(source,output):SavePng(source,output);
+  if(ok)++saved;else{++failed;DeleteFileW(output.c_str());}
+ }
+ wchar_t message[180];swprintf_s(message,L"Saved %d image(s). %d failed.",saved,failed);
+ MessageBoxW(wnd,message,L"Save images",MB_OK|(failed?MB_ICONWARNING:MB_ICONINFORMATION));
 }
 void PreviewImageBounds(RECT& rc,REAL& ox,REAL& oy,REAL& dw,REAL& dh,REAL& scale){
  GetClientRect(preview,&rc);if(selected<0||selected>=(int)pages.size()){ox=oy=dw=dh=scale=0;return;}
@@ -362,14 +402,14 @@ LRESULT CALLBACK Proc(HWND h,UINT m,WPARAM w,LPARAM l){
   wnd=h;fontHandle=CreateFontW(-16,0,0,0,FW_NORMAL,FALSE,FALSE,FALSE,DEFAULT_CHARSET,OUT_DEFAULT_PRECIS,CLIP_DEFAULT_PRECIS,CLEARTYPE_QUALITY,DEFAULT_PITCH,L"Segoe UI");
   DragAcceptFiles(h,TRUE);
   auto button=[&](int id,const wchar_t* t,int x,int width){HWND b=CreateWindowW(L"BUTTON",t,WS_CHILD|WS_VISIBLE|BS_PUSHBUTTON,x,12,width,32,h,(HMENU)(INT_PTR)id,nullptr,nullptr);SendMessageW(b,WM_SETFONT,(WPARAM)fontHandle,TRUE);};
-  button(ID_UNDO,L"Undo",12,64);button(ID_REDO,L"Redo",82,64);button(ID_ADD,L"Add images",152,96);button(ID_REMOVE,L"Remove selected",254,124);button(ID_UP,L"Move up",384,72);button(ID_DOWN,L"Move down",464,82);button(ID_EXPORT,L"Export PDF",554,92);button(ID_SCAN,L"Scan",652,64);button(ID_ROTATE_LEFT,L"Rotate left",724,88);button(ID_ROTATE_RIGHT,L"Rotate right",818,88);button(ID_CROP,L"Crop",914,64);
+  button(ID_UNDO,L"Undo",12,64);button(ID_REDO,L"Redo",82,64);button(ID_ADD,L"Add images",152,96);button(ID_REMOVE,L"Remove selected",254,124);button(ID_UP,L"Move up",384,72);button(ID_DOWN,L"Move down",464,82);button(ID_EXPORT,L"Export PDF",554,92);button(ID_SCAN,L"Scan",652,64);button(ID_ROTATE_LEFT,L"Rotate left",724,88);button(ID_ROTATE_RIGHT,L"Rotate right",818,88);button(ID_SAVE_IMAGES,L"Save images",914,96);button(ID_CROP,L"Crop",1018,64);
   listView=CreateWindowW(WC_LISTVIEWW,L"",WS_CHILD|WS_VISIBLE|WS_BORDER|LVS_ICON|LVS_SHOWSELALWAYS,12,56,330,500,h,(HMENU)(INT_PTR)ID_LIST,nullptr,nullptr);
   ListView_SetExtendedListViewStyle(listView,LVS_EX_BORDERSELECT|LVS_EX_DOUBLEBUFFER);images=ImageList_Create(112,142,ILC_COLOR32|ILC_MASK,8,8);ListView_SetImageList(listView,images,LVSIL_NORMAL);
   preview=CreateWindowW(L"STATIC",L"",WS_CHILD|WS_VISIBLE|WS_BORDER|SS_NOTIFY,354,56,620,500,h,(HMENU)(INT_PTR)ID_PREVIEW,nullptr,nullptr);
   statusBar=CreateWindowW(L"STATIC",L"Ready",WS_CHILD|WS_VISIBLE|SS_LEFT,14,570,950,24,h,(HMENU)(INT_PTR)ID_STATUS,nullptr,nullptr);
   for(HWND c:{listView,preview,statusBar})SendMessageW(c,WM_SETFONT,(WPARAM)fontHandle,TRUE);oldPreviewProc=(WNDPROC)SetWindowLongPtrW(preview,GWLP_WNDPROC,(LONG_PTR)PreviewProc);Status();return 0;}
  case WM_SIZE:{int x=LOWORD(l),y=HIWORD(l);if(listView)MoveWindow(listView,12,56,330,y-100,TRUE);if(preview)MoveWindow(preview,354,56,x-366,y-100,TRUE);if(statusBar)MoveWindow(statusBar,14,y-34,x-28,24,TRUE);return 0;}
- case WM_COMMAND:switch(LOWORD(w)){case ID_UNDO:Undo();return 0;case ID_REDO:Redo();return 0;case ID_ADD:Add();return 0;case ID_REMOVE:Remove();return 0;case ID_UP:Move(-1);return 0;case ID_DOWN:Move(1);return 0;case ID_EXPORT:ExportPdf();return 0;case ID_SCAN:ShowScanMenu();return 0;case ID_ROTATE_LEFT:RotatePage(false);return 0;case ID_ROTATE_RIGHT:RotatePage(true);return 0;case ID_CROP:BeginCrop();return 0;}break;
+ case WM_COMMAND:switch(LOWORD(w)){case ID_UNDO:Undo();return 0;case ID_REDO:Redo();return 0;case ID_SAVE_IMAGES:ExportImages();return 0;case ID_ADD:Add();return 0;case ID_REMOVE:Remove();return 0;case ID_UP:Move(-1);return 0;case ID_DOWN:Move(1);return 0;case ID_EXPORT:ExportPdf();return 0;case ID_SCAN:ShowScanMenu();return 0;case ID_ROTATE_LEFT:RotatePage(false);return 0;case ID_ROTATE_RIGHT:RotatePage(true);return 0;case ID_CROP:BeginCrop();return 0;}break;
  case WM_MOUSEMOVE:if(pageDragging){
   POINT pt{};GetCursorPos(&pt);ScreenToClient(listView,&pt);
   if(pageDragImage)ImageList_DragMove(pt.x,pt.y);
@@ -430,6 +470,6 @@ int WINAPI wWinMain(HINSTANCE inst,HINSTANCE,LPWSTR,int show){
  GdiplusStartupInput in;if(GdiplusStartup(&gdipToken,&in,nullptr)!=Ok){if(SUCCEEDED(comResult))CoUninitialize();return 1;}INITCOMMONCONTROLSEX cc{sizeof(cc),ICC_LISTVIEW_CLASSES};InitCommonControlsEx(&cc);
  WNDCLASSEXW wc{sizeof(wc)};wc.lpfnWndProc=Proc;wc.hInstance=inst;wc.hCursor=LoadCursor(nullptr,IDC_ARROW);wc.hIcon=LoadIcon(nullptr,IDI_APPLICATION);wc.hbrBackground=(HBRUSH)(COLOR_WINDOW+1);wc.lpszClassName=L"ScanAndPdfArrangerWindow";
  if(!RegisterClassExW(&wc)){GdiplusShutdown(gdipToken);return 1;}
- HWND h=CreateWindowExW(0,wc.lpszClassName,L"Scan and Pdf Arranger",WS_OVERLAPPEDWINDOW|WS_CLIPCHILDREN,CW_USEDEFAULT,CW_USEDEFAULT,1010,680,nullptr,nullptr,inst,nullptr);
+ HWND h=CreateWindowExW(0,wc.lpszClassName,L"Scan and Pdf Arranger",WS_OVERLAPPEDWINDOW|WS_CLIPCHILDREN,CW_USEDEFAULT,CW_USEDEFAULT,1190,680,nullptr,nullptr,inst,nullptr);
  if(!h){GdiplusShutdown(gdipToken);return 1;}ShowWindow(h,show);UpdateWindow(h);MSG msg{};while(GetMessageW(&msg,nullptr,0,0)>0){TranslateMessage(&msg);DispatchMessageW(&msg);}GdiplusShutdown(gdipToken);if(SUCCEEDED(comResult))CoUninitialize();return (int)msg.wParam;
 }
