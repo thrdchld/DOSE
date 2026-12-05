@@ -1,6 +1,6 @@
 # Feature Roadmap
 
-This roadmap combines the accepted project blueprint with the workflow ideas in the supplied offline HTML reference and the feature direction of NAPS2. It is an implementation plan for this native Win32 application, not a promise of complete NAPS2 parity.
+This roadmap follows the supplied `pdf_arranger_offline.html` as the primary UI reference and NAPS2 as the workflow reference. The native Win32 application should reproduce the useful layout and interaction patterns without embedding a browser engine or copying the HTML implementation.
 
 ## Product constraints
 - Native Win32 C++ x86, portable ZIP, offline-capable.
@@ -8,86 +8,70 @@ This roadmap combines the accepted project blueprint with the workflow ideas in 
 - GitHub Actions is the only build environment.
 - Keep the working WIA acquisition path stable.
 - A4 is the only PDF page size. Orientation is selected automatically; images are fitted proportionally without stretching.
-- English UI only. No OCR, searchable text, .NET runtime, installer, or administrator requirement.
+- No OCR, searchable text, TWAIN, .NET runtime, installer, administrator requirement, or multilingual UI.
+- Performance and predictable responsiveness take priority over adding more features.
 
 ## Current implementation status
 
-### Implemented in the native app
-- WIA acquisition dialog with persistent Color, Grayscale, Text, and Driver default presets using WIA intent and bias values.
-- Multi-image and multi-page PDF import; PDF pages are rendered into the shared image-page workspace.
-- Drag-and-drop import for PDF and image files.
-- Thumbnail workspace, multi-select, Ctrl+A, batch delete, Clear All, and drag reorder.
-- Undo/redo for adding, removing, clearing, reordering, scanning, rotating, and cropping pages; history is limited to 50 steps.
-- Rotate and crop; crop frame has edge/corner resize handles and can be moved by dragging inside it.
-- Preview zoom, pan, and fit reset.
-- Merged multi-page A4 PDF export and separate-PDF export, with selected-page or all-page behavior.
-- PDF quality presets: High, Balanced, and Smaller.
-- Batch JPEG/PNG image export with automatic non-overwriting filenames.
-- Remembered export folder.
-- Local workspace autosave and restore, with persisted image copies under the user's Local AppData directory.
-- Common keyboard shortcuts for import, export, selection, deletion, undo/redo, and page navigation.
+### Implemented
+- WIA acquisition with Color, Grayscale, Text, and Driver default presets.
+- Multi-image and multi-page PDF import into one shared page workspace.
+- Drag-and-drop file import.
+- Thumbnail page list, multi-select, Ctrl+A, batch delete, Clear All, and drag reorder.
+- Undo/redo for page operations and edits, up to 50 steps.
+- Crop, rotate, preview zoom, pan, and fit reset.
+- Merged multi-page A4 PDF export and separate-PDF export.
+- JPEG/PNG batch export.
+- Local workspace autosave and restore.
+- Common keyboard shortcuts.
 
-### Still planned
-- Direct DPI controls and reusable custom scanner profiles beyond the built-in WIA intent presets.
-- TWAIN as an optional scanner backend.
-- Password entry for encrypted PDFs, if later needed.
-- More filename-conflict policies and session management controls.
-
-## Complete planned workflow
-
-### 1. Scan and import
-- WIA scanning using installed Windows scanner drivers.
-- Reusable scan profiles with DPI, color mode, and quality preferences where the driver exposes those settings.
-- Import multiple JPG, JPEG, PNG, BMP, TIF, and TIFF images through file picker and drag-and-drop.
-- Evaluate TWAIN as a secondary scanner backend after the WIA profile workflow is stable.
-- PDF import through the bundled x86 PDFium runtime; pages are rasterized at 200 DPI before entering the shared workspace.
-
-### 2. Organize pages
-- Thumbnail/page workspace with clear selected-page state.
-- Multi-select pages.
-- Drag-and-drop page reordering, retaining keyboard/button alternatives.
-- Remove one or multiple pages and clear the workspace.
-- Undo and redo for page operations and image edits.
-- Rotate pages left/right.
-- Crop with visible edge/corner handles; drag inside the crop frame to move it and drag the boundary to resize it.
-- Preview with fit, zoom, pan, and page navigation.
-
-### PDF import behavior
-- PDF pages are rasterized to ordinary page images at 200 DPI, then use the existing workspace editing and export path.
-- The bundled PDFium binary is sourced from NAPS2.Pdfium.Binaries 1.3.0, which lists Windows 7+ x86 support.
-- Password-protected/damaged PDFs are rejected with an import error; imported vector/text structure is not retained.
-
-### 3. Export and files
-- Multi-page PDF export, fixed A4, portrait/landscape chosen per page.
-- Merged or separate PDF output.
-- PDF image quality presets: High, Balanced, Smaller.
-- Export selected/all pages as JPEG or PNG.
-- Remembered output folder and automatic non-overwriting filenames.
-- Further filename-conflict policies remain optional polish.
-
-### 4. Session and usability
-- Restore the previous working session after restart.
-- Keyboard shortcuts for common page and preview actions.
-- Clear status/error messages and confirmation for destructive operations.
-- Responsive layout when the window is resized.
+### Known performance concerns from source inspection
+- Page rebuild recreates every thumbnail from the original full-resolution image, even when only selection or ordering changes.
+- Workspace rebuild performs session persistence synchronously, including copying page assets, which can block the UI.
+- PDF/image import, image export, and PDF encoding currently perform substantial work on the UI thread.
+- Preview rendering repeatedly opens image files instead of consistently reusing cached decoded data.
+- These are code-level bottleneck candidates; measure before/after timings and validate on realistic multi-page documents rather than assuming every one causes the user's observed slowdown.
 
 ## Next implementation batches
-1. **Scanner workflow:** investigate direct WIA DPI controls and custom profile storage without changing the known-good acquisition route.
-2. **Advanced compatibility:** evaluate TWAIN as an additional scanner backend, checking x86 build support and Windows 7 runtime behavior.
-3. **Session and usability:** session management controls, more filename-conflict policies, and layout/error-handling polish.
 
-Each batch should be implemented as a coherent change and built by GitHub Actions. The user should not need to test every small control change; hands-on testing is reserved for meaningful integrated milestones and hardware-dependent behavior.
+### 1. Performance and responsiveness (first priority)
+- Profile import, thumbnail generation, selection, reorder, crop, preview, autosave, scan, and export with realistic image sizes and page counts.
+- Cache thumbnails and reuse them when the underlying page image has not changed.
+- Avoid rebuilding all thumbnails for selection-only changes or simple page reordering.
+- Separate UI updates from expensive file/image processing; move safe long-running work off the UI thread with progress and cancellation where appropriate.
+- Make session persistence incremental and avoid recopying unchanged page assets.
+- Reduce repeated image decoding and unnecessary full-resolution allocations.
+- Preserve undo/redo, session recovery, and file integrity.
+- Record before/after timings and memory use in CI or a reproducible test harness where practical.
+
+### 2. Native UI redesign to match the supplied HTML
+Treat `pdf_arranger_offline.html` as the visual and interaction specification:
+- NAPS2-style grouped ribbon toolbar for import/export, undo/redo, page edits, and settings.
+- Main workspace as a responsive thumbnail grid, not the current narrow list-only layout.
+- Page cards with clear selection state, portrait/landscape proportions, and useful page labels.
+- Multi-selection using Ctrl/Shift and drag-marquee selection.
+- Clear drag-and-drop insertion indicators and multi-page movement.
+- Bottom status bar showing page count, selection count, and operation status.
+- Cleaner native dialogs for export options, output folder settings, and destructive-action confirmation, adapting only workflows that make sense for a desktop application.
+- Keep the main preview and crop workflow accessible without crowding the workspace.
+- Recreate the design using native Win32 controls/custom drawing; do not introduce WebView, Electron, browser runtime, or HTML rendering dependency.
+
+### 3. Scanner settings (later, not a current priority)
+- Consider direct WIA DPI controls and reusable profiles only after performance and UI work are stable.
+- Keep the existing WIA driver dialog and current presets working.
+- Do not add TWAIN.
+
+## Out of scope
+- OCR and searchable PDF text.
+- TWAIN scanner backend.
+- Non-A4 PDF page sizes.
+- .NET runtime, installer, or administrator requirement.
+- Multilingual UI.
 
 ## Risks and acceptance criteria
-- A successful CI build proves compilation and packaging, not scanner operation or Windows 7 runtime compatibility.
-- WIA intent and bias are requests to the driver; driver support and interpretation vary. DPI remains device/driver dependent.
-- TWAIN support requires a separate driver interface and additional compatibility testing.
-- PDFium is a bundled native dependency. Keep its binary and license notices in the portable ZIP; Windows 7 runtime behavior still requires testing on a real Windows 7 system.
-- Session autosave copies working images into Local AppData. Large documents therefore consume local disk space.
-- The app can be released as a usable beta with known limitations, provided core scan/import, page organization, crop/rotate, session restore, and A4 PDF export work and known issues are documented.
-
-## Explicitly out of scope
-- OCR and searchable PDF text.
-- Non-A4 PDF page sizes.
-- .NET runtime or installer-based deployment.
-- Multilingual UI.
+- A successful CI build proves compilation and packaging, not Windows 7 runtime compatibility or scanner operation.
+- WIA settings vary by scanner driver; direct DPI controls can only be offered where the device exposes them.
+- PDF pages are rasterized at 200 DPI; selectable text and vector structure are not preserved.
+- Performance improvements must be measured on representative batches and must not regress editing, undo/redo, autosave recovery, or export correctness.
+- UI redesign must preserve the existing core workflows and remain usable at the target Windows 7 x86 baseline.
+- Build and automated tests run through GitHub Actions only. Real scanner and Windows 7 compatibility checks remain hardware/OS dependent.
