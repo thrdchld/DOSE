@@ -3,6 +3,7 @@
 #include <sstream>
 #include <iomanip>
 #include <iostream>
+using namespace Gdiplus;
 
 static std::string MakeSmokePdf() {
     std::string pdf = "%PDF-1.4\n";
