@@ -160,6 +160,7 @@ bool ApplyCrop(RECT r){
  bool ok=SaveJpeg(*cropped,output);delete cropped;if(!ok){DeleteFileW(output.c_str());return false;}
  pages[selected].path=output;Rebuild(selected);return true;
 }
+void DrawPreview(HWND h,HDC dc);
 void BeginCrop(){
  if(selected<0){MessageBoxW(wnd,L"Select a page first.",L"Crop",MB_OK|MB_ICONINFORMATION);return;}
  cropMode=true;draggingCrop=false;SetWindowTextW(statusBar,L"Crop mode: drag a rectangle over the page preview.");SetCursor(LoadCursor(nullptr,IDC_CROSS));
