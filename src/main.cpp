@@ -47,6 +47,7 @@ bool cropMode=false,draggingCrop=false; RECT cropRect{},cropStartRect{}; LONG cr
 REAL previewZoom=1.0f,previewPanX=0.0f,previewPanY=0.0f;bool previewPanning=false;POINT previewPanStart{};REAL previewPanOriginX=0,previewPanOriginY=0;
 enum { CROP_NONE=0,CROP_LEFT=1,CROP_RIGHT=2,CROP_TOP=4,CROP_BOTTOM=8,CROP_MOVE=16 };
 void DrawPreview(HWND h,HDC dc);
+void StartImageExport(const std::vector<Page>& selectedPages,const std::wstring& folder,int format);
 std::wstring BaseName(const std::wstring& p){const wchar_t* n=PathFindFileNameW(p.c_str());return n?n:p;}
 void Rebuild(int wanted);
 bool SaveSession();bool LoadSession();
