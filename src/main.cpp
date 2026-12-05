@@ -31,7 +31,7 @@ HIMAGELIST images;
 ULONG_PTR gdipToken;
 HFONT fontHandle;
 int selected=-1;bool pageDragging=false;int pageDragSource=-1,pageDropTarget=-1;HIMAGELIST pageDragImage=nullptr;
-bool cropMode=false,draggingCrop=false; RECT cropRect{}; int cropDragHandle=0; WNDPROC oldPreviewProc=nullptr;
+bool cropMode=false,draggingCrop=false; RECT cropRect{},cropStartRect{}; LONG cropStartX=0,cropStartY=0; int cropDragHandle=0; WNDPROC oldPreviewProc=nullptr;
 enum { CROP_NONE=0,CROP_LEFT=1,CROP_RIGHT=2,CROP_TOP=4,CROP_BOTTOM=8,CROP_MOVE=16 };
 void DrawPreview(HWND h,HDC dc);
 std::wstring BaseName(const std::wstring& p){const wchar_t* n=PathFindFileNameW(p.c_str());return n?n:p;}
@@ -236,17 +236,24 @@ LRESULT CALLBACK PreviewProc(HWND h,UINT m,WPARAM w,LPARAM l){
  if(cropMode&&m==WM_SETCURSOR){SetCursor(LoadCursor(nullptr,draggingCrop?IDC_SIZEALL:IDC_CROSS));return TRUE;}
  if(cropMode&&m==WM_LBUTTONDOWN){
   int x=GET_X_LPARAM(l),y=GET_Y_LPARAM(l);cropDragHandle=CropHandleAt(x,y);
-  if(cropDragHandle){SetFocus(h);draggingCrop=true;SetCapture(h);}return 0;
+  if(cropDragHandle){SetFocus(h);draggingCrop=true;cropStartX=x;cropStartY=y;cropStartRect=cropRect;SetCapture(h);}return 0;
  }
  if(cropMode&&m==WM_MOUSEMOVE){
   int x=GET_X_LPARAM(l),y=GET_Y_LPARAM(l);
   if(draggingCrop){
    RECT rc{};REAL ox=0,oy=0,dw=0,dh=0,scale=0;PreviewImageBounds(rc,ox,oy,dw,dh,scale);
    LONG minX=(LONG)ox,minY=(LONG)oy,maxX=(LONG)(ox+dw),maxY=(LONG)(oy+dh);
-   if(cropDragHandle&CROP_LEFT)cropRect.left=(std::max)(minX,(std::min)((LONG)x,cropRect.right-12));
-   if(cropDragHandle&CROP_RIGHT)cropRect.right=(std::min)(maxX,(std::max)((LONG)x,cropRect.left+12));
-   if(cropDragHandle&CROP_TOP)cropRect.top=(std::max)(minY,(std::min)((LONG)y,cropRect.bottom-12));
-   if(cropDragHandle&CROP_BOTTOM)cropRect.bottom=(std::min)(maxY,(std::max)((LONG)y,cropRect.top+12));
+   if(cropDragHandle&CROP_MOVE){
+    LONG width=cropStartRect.right-cropStartRect.left,height=cropStartRect.bottom-cropStartRect.top;
+    LONG left=cropStartRect.left+(LONG)x-cropStartX,top=cropStartRect.top+(LONG)y-cropStartY;
+    left=(std::max)(minX,(std::min)(left,maxX-width));top=(std::max)(minY,(std::min)(top,maxY-height));
+    cropRect.left=left;cropRect.right=left+width;cropRect.top=top;cropRect.bottom=top+height;
+   }else{
+    if(cropDragHandle&CROP_LEFT)cropRect.left=(std::max)(minX,(std::min)((LONG)x,cropRect.right-12));
+    if(cropDragHandle&CROP_RIGHT)cropRect.right=(std::min)(maxX,(std::max)((LONG)x,cropRect.left+12));
+    if(cropDragHandle&CROP_TOP)cropRect.top=(std::max)(minY,(std::min)((LONG)y,cropRect.bottom-12));
+    if(cropDragHandle&CROP_BOTTOM)cropRect.bottom=(std::min)(maxY,(std::max)((LONG)y,cropRect.top+12));
+   }
    InvalidateRect(h,nullptr,FALSE);
   }else SetCursor(LoadCursorW(nullptr,CropCursorName(CropHandleAt(x,y))));
   return 0;
