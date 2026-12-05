@@ -575,9 +575,9 @@ LRESULT CALLBACK ListViewProc(HWND h,UINT m,WPARAM w,LPARAM l){
    HGDIOBJ previous=SelectObject(dc,pen);
    RECT item{};int count=ListView_GetItemCount(h);int x=-1,top=4,bottom=0;
    if(pageDropTarget<count&&ListView_GetItemRect(h,pageDropTarget,&item,LVIR_BOUNDS)){
-    x=item.left-3;top=(std::max)(2,item.top-3);bottom=item.bottom+3;
+    x=item.left-3;top=(std::max<LONG>)(2,item.top-3);bottom=item.bottom+3;
    }else if(count>0&&ListView_GetItemRect(h,count-1,&item,LVIR_BOUNDS)){
-    x=item.right+3;top=(std::max)(2,item.top-3);bottom=item.bottom+3;
+    x=item.right+3;top=(std::max<LONG>)(2,item.top-3);bottom=item.bottom+3;
    }
    RECT client{};GetClientRect(h,&client);
    if(x>=0){if(x>=client.right)x=client.right-3;MoveToEx(dc,x,top,nullptr);LineTo(dc,x,bottom);MoveToEx(dc,x-4,top,nullptr);LineTo(dc,x+4,top);MoveToEx(dc,x-4,bottom,nullptr);LineTo(dc,x+4,bottom);}
