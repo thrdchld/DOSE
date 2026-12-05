@@ -26,7 +26,7 @@ using namespace Gdiplus;
 #pragma comment(lib,"ole32.lib")
 namespace {
 enum { ID_ADD=1001, ID_REMOVE, ID_UP, ID_DOWN, ID_LIST=1100, ID_PREVIEW, ID_STATUS, ID_EXPORT, ID_SCAN, ID_ROTATE_LEFT, ID_ROTATE_RIGHT, ID_CROP, ID_SCAN_COLOR=1201, ID_SCAN_GRAY, ID_SCAN_TEXT, ID_SCAN_DEFAULT, ID_UNDO, ID_REDO, ID_SAVE_IMAGES, ID_CLEAR };
-struct Page { std::wstring path,name; int thumbnailIndex=-1; ULONGLONG thumbnailSize=0; FILETIME thumbnailWriteTime{}; };
+struct Page { std::wstring path,name,thumbnailPath; int thumbnailIndex=-1; ULONGLONG thumbnailSize=0; FILETIME thumbnailWriteTime{}; };
 std::vector<Page> pages;std::vector<std::vector<Page>> undoHistory,redoHistory;LONG scanIntent=0,scanBias=131072;std::wstring outputFolder;
 HWND wnd,listView,preview,statusBar;
 HIMAGELIST images;
@@ -97,6 +97,7 @@ bool SaveSession(){
  if(!MoveFileExW(temp.c_str(),manifest.c_str(),MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH)){DeleteFileW(temp.c_str());return false;}
  for(size_t i=0;i<pages.size();++i){
   pages[i].path=stored[i];
+  pages[i].thumbnailPath=stored[i];
   WIN32_FILE_ATTRIBUTE_DATA stamp{};
   if(GetFileAttributesExW(pages[i].path.c_str(),GetFileExInfoStandard,&stamp)){
    pages[i].thumbnailSize=((ULONGLONG)stamp.nFileSizeHigh<<32)|stamp.nFileSizeLow;
@@ -163,7 +164,7 @@ void Rebuild(int wanted){
   WIN32_FILE_ATTRIBUTE_DATA stamp{};
   if(!GetFileAttributesExW(page.path.c_str(),GetFileExInfoStandard,&stamp))continue;
   ULONGLONG fileSize=((ULONGLONG)stamp.nFileSizeHigh<<32)|stamp.nFileSizeLow;
-  bool thumbnailCurrent=page.thumbnailIndex>=0&&page.thumbnailSize==fileSize&&
+  bool thumbnailCurrent=page.thumbnailIndex>=0&&_wcsicmp(page.thumbnailPath.c_str(),page.path.c_str())==0&&page.thumbnailSize==fileSize&&
    CompareFileTime(&page.thumbnailWriteTime,&stamp.ftLastWriteTime)==0;
   int ix=page.thumbnailIndex;
   if(!thumbnailCurrent){
@@ -179,7 +180,7 @@ void Rebuild(int wanted){
    }else ix=ImageList_Add(images,hb,nullptr);
    DeleteObject(hb);
    if(ix<0)continue;
-   page.thumbnailIndex=ix;page.thumbnailSize=fileSize;page.thumbnailWriteTime=stamp.ftLastWriteTime;
+   page.thumbnailIndex=ix;page.thumbnailPath=page.path;page.thumbnailSize=fileSize;page.thumbnailWriteTime=stamp.ftLastWriteTime;
   }
   LVITEMW it{};it.mask=LVIF_TEXT|LVIF_IMAGE;it.iItem=i;it.iImage=ix;it.pszText=const_cast<LPWSTR>(page.name.c_str());ListView_InsertItem(listView,&it);
  }
