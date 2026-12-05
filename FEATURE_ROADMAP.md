@@ -14,7 +14,8 @@ This roadmap combines the accepted project blueprint with the workflow ideas in 
 
 ### Implemented in the native app
 - WIA acquisition dialog with persistent Color, Grayscale, Text, and Driver default presets using WIA intent and bias values.
-- Multi-image import and file drag-and-drop.
+- Multi-image and multi-page PDF import; PDF pages are rendered into the shared image-page workspace.
+- Drag-and-drop import for PDF and image files.
 - Thumbnail workspace, multi-select, Ctrl+A, batch delete, Clear All, and drag reorder.
 - Undo/redo for adding, removing, clearing, reordering, scanning, rotating, and cropping pages; history is limited to 50 steps.
 - Rotate and crop; crop frame has edge/corner resize handles and can be moved by dragging inside it.
@@ -29,7 +30,7 @@ This roadmap combines the accepted project blueprint with the workflow ideas in 
 ### Still planned
 - Direct DPI controls and reusable custom scanner profiles beyond the built-in WIA intent presets.
 - TWAIN as an optional scanner backend.
-- PDF import, after evaluating a suitable dependency.
+- Password entry for encrypted PDFs, if later needed.
 - More filename-conflict policies and session management controls.
 
 ## Complete planned workflow
@@ -39,7 +40,7 @@ This roadmap combines the accepted project blueprint with the workflow ideas in 
 - Reusable scan profiles with DPI, color mode, and quality preferences where the driver exposes those settings.
 - Import multiple JPG, JPEG, PNG, BMP, TIF, and TIFF images through file picker and drag-and-drop.
 - Evaluate TWAIN as a secondary scanner backend after the WIA profile workflow is stable.
-- Evaluate PDF import using a suitable renderer with verified x86 and Windows 7 support.
+- PDF import through the bundled x86 PDFium runtime; pages are rasterized at 200 DPI before entering the shared workspace.
 
 ### 2. Organize pages
 - Thumbnail/page workspace with clear selected-page state.
@@ -50,6 +51,11 @@ This roadmap combines the accepted project blueprint with the workflow ideas in 
 - Rotate pages left/right.
 - Crop with visible edge/corner handles; drag inside the crop frame to move it and drag the boundary to resize it.
 - Preview with fit, zoom, pan, and page navigation.
+
+### PDF import behavior
+- PDF pages are rasterized to ordinary page images at 200 DPI, then use the existing workspace editing and export path.
+- The bundled PDFium binary is sourced from NAPS2.Pdfium.Binaries 1.3.0, which lists Windows 7+ x86 support.
+- Password-protected/damaged PDFs are rejected with an import error; imported vector/text structure is not retained.
 
 ### 3. Export and files
 - Multi-page PDF export, fixed A4, portrait/landscape chosen per page.
