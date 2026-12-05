@@ -37,6 +37,13 @@ jobs:
           Invoke-WebRequest -Uri "https://raw.githubusercontent.com/chromium/pdfium/main/LICENSE" -OutFile "build/PDFIUM-LICENSE.txt"
           Invoke-WebRequest -Uri "https://raw.githubusercontent.com/bblanchon/pdfium-binaries/master/LICENSE" -OutFile "build/PDFIUM-BINARIES-LICENSE.txt"
           Invoke-WebRequest -Uri "https://raw.githubusercontent.com/cyanfish/naps2-pdfium/master/LICENSE" -OutFile "build/NAPS2-PDFIUM-BINARIES-LICENSE.txt"
+      - name: Run PDF import smoke test
+        shell: pwsh
+        run: |
+          cl /nologo /EHsc /std:c++17 /O2 /MT /DUNICODE /D_UNICODE /D_WIN32_WINNT=0x0601 /DWINVER=0x0601 tests/pdf_import_smoke.cpp /link /NOLOGO /SUBSYSTEM:CONSOLE /OUT:build/PdfImportSmoke.exe gdiplus.lib
+          if ($LASTEXITCODE -ne 0) { throw "PDF import smoke test executable failed to build." }
+          & "build/PdfImportSmoke.exe"
+          if ($LASTEXITCODE -ne 0) { throw "PDFium runtime smoke test failed." }
       - name: Package portable ZIP
         shell: pwsh
         run: |
