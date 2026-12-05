@@ -769,7 +769,7 @@ LRESULT CALLBACK Proc(HWND h,UINT m,WPARAM w,LPARAM l){
   if(pageDragImage)ImageList_DragMove(pt.x,pt.y);
   LVHITTESTINFO hit{};hit.pt=pt;int target=ListView_HitTest(listView,&hit);
   if(target>=0)pageDropTarget=target;
-  else{RECT lr{};GetClientRect(listView,&lr);pageDropTarget=pt.y<0?0:(int)pages.size()-1;}
+  else pageDropTarget=pt.y<0?0:(int)pages.size();
   return 0;
  }
  case WM_LBUTTONUP:if(pageDragging){
@@ -777,9 +777,38 @@ LRESULT CALLBACK Proc(HWND h,UINT m,WPARAM w,LPARAM l){
   if(GetCapture()==h)ReleaseCapture();
   if(pageDragImage){ImageList_DragLeave(listView);ImageList_EndDrag();ImageList_Destroy(pageDragImage);pageDragImage=nullptr;}
   pageDragSource=pageDropTarget=-1;
-  if(from>=0&&from<(int)pages.size()&&to>=0&&to<(int)pages.size()&&from!=to){
-   PushUndo();Page moving=pages[from];pages.erase(pages.begin()+from);if(from<to)--to;
-   to=(std::max)(0,(std::min)(to,(int)pages.size()));pages.insert(pages.begin()+to,moving);Rebuild(to);
+  if(from>=0&&from<(int)pages.size()&&to>=0&&to<=(int)pages.size()){
+   std::vector<bool> movingMask(pages.size(),false);
+   std::vector<int> movingIndices;
+   for(int i=ListView_GetNextItem(listView,-1,LVNI_SELECTED);i>=0;i=ListView_GetNextItem(listView,i,LVNI_SELECTED)){
+    if(i<(int)pages.size()){movingMask[i]=true;movingIndices.push_back(i);}
+   }
+   if(!movingMask[from]){movingMask[from]=true;movingIndices.push_back(from);}
+   std::sort(movingIndices.begin(),movingIndices.end());
+   bool targetIsMoving=to<(int)pages.size()&&movingMask[to];
+   if(!targetIsMoving){
+    int removedBeforeTarget=0;
+    for(int index:movingIndices)if(index<to)++removedBeforeTarget;
+    int insertAt=(std::max)(0,(std::min)(to-removedBeforeTarget,(int)pages.size()-(int)movingIndices.size()));
+    std::vector<Page> movingPages;movingPages.reserve(movingIndices.size());
+    std::vector<Page> remaining;remaining.reserve(pages.size()-movingIndices.size());
+    for(int i=0;i<(int)pages.size();++i){
+     if(movingMask[i])movingPages.push_back(pages[i]);else remaining.push_back(pages[i]);
+    }
+    bool changed=false;
+    for(int k=0;k<(int)movingPages.size();++k){
+     if(insertAt+k>=(int)remaining.size()||remaining[insertAt+k].path!=movingPages[k].path){changed=true;break;}
+    }
+    if(changed){
+     PushUndo();pages=std::move(remaining);
+     pages.insert(pages.begin()+insertAt,movingPages.begin(),movingPages.end());
+     Rebuild(insertAt);
+     ListView_SetItemState(listView,-1,0,LVIS_SELECTED|LVIS_FOCUSED);
+     for(int k=0;k<(int)movingPages.size();++k)
+      ListView_SetItemState(listView,insertAt+k,LVIS_SELECTED|(k==0?LVIS_FOCUSED:0),LVIS_SELECTED|(k==0?LVIS_FOCUSED:0));
+     selected=insertAt;Status();
+    }
+   }
   }
   return 0;
  }
