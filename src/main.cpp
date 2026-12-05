@@ -32,7 +32,7 @@ ULONG_PTR gdipToken;
 HFONT fontHandle;
 int selected=-1;
 bool cropMode=false,draggingCrop=false; RECT cropRect{}; int cropDragHandle=0; WNDPROC oldPreviewProc=nullptr;
-enum { CROP_NONE=0,CROP_LEFT=1,CROP_RIGHT=2,CROP_TOP=4,CROP_BOTTOM=8 };
+enum { CROP_NONE=0,CROP_LEFT=1,CROP_RIGHT=2,CROP_TOP=4,CROP_BOTTOM=8,CROP_MOVE=16 };
 void DrawPreview(HWND h,HDC dc);
 std::wstring BaseName(const std::wstring& p){const wchar_t* n=PathFindFileNameW(p.c_str());return n?n:p;}
 void Status(){wchar_t b[100];swprintf_s(b,L"%u page(s)%s",(unsigned)pages.size(),selected>=0?L" | 1 selected":L"");SetWindowTextW(statusBar,b);}
