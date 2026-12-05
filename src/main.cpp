@@ -462,8 +462,8 @@ void ExportPdf(){
   outputFolder=folder;SaveOutputFolder();int saved=0,failed=0;
   for(const auto& page:exportPages){
    std::wstring stem=page.name;size_t dot=stem.find_last_of(L'.');if(dot!=std::wstring::npos)stem.resize(dot);if(stem.empty())stem=L"Page";
-   std::wstring path=UniqueOutputPath(outputFolder,stem,L".pdf");
-   if(path.empty()||!WritePdf(path,quality,&std::vector<Page>{page})){++failed;if(!path.empty())DeleteFileW(path.c_str());}
+   std::wstring path=UniqueOutputPath(outputFolder,stem,L".pdf");std::vector<Page> onePage{page};
+   if(path.empty()||!WritePdf(path,quality,&onePage)){++failed;if(!path.empty())DeleteFileW(path.c_str());}
    else ++saved;
   }
   wchar_t message[180];swprintf_s(message,L"Saved %d PDF file(s). %d failed.",saved,failed);
