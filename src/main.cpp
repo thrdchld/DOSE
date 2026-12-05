@@ -33,6 +33,7 @@ HFONT fontHandle;
 int selected=-1;
 bool cropMode=false,draggingCrop=false; RECT cropRect{}; int cropDragHandle=0; WNDPROC oldPreviewProc=nullptr;
 enum { CROP_NONE=0,CROP_LEFT=1,CROP_RIGHT=2,CROP_TOP=4,CROP_BOTTOM=8 };
+void DrawPreview(HWND h,HDC dc);
 std::wstring BaseName(const std::wstring& p){const wchar_t* n=PathFindFileNameW(p.c_str());return n?n:p;}
 void Status(){wchar_t b[100];swprintf_s(b,L"%u page(s)%s",(unsigned)pages.size(),selected>=0?L" | 1 selected":L"");SetWindowTextW(statusBar,b);}
 void Select(int i){selected=(i>=0&&i<(int)pages.size())?i:-1;if(selected>=0)ListView_SetItemState(listView,selected,LVIS_SELECTED|LVIS_FOCUSED,LVIS_SELECTED|LVIS_FOCUSED);InvalidateRect(preview,nullptr,TRUE);Status();}
@@ -313,7 +314,7 @@ void DrawPreview(HWND h,HDC dc){
   SolidBrush handle(Color(255,255,255,255));Pen hp(Color(255,20,100,220),1.5f);
   REAL cx[3]={(REAL)cropRect.left,(REAL)(cropRect.left+cropRect.right)/2,(REAL)cropRect.right};
   REAL cy[3]={(REAL)cropRect.top,(REAL)(cropRect.top+cropRect.bottom)/2,(REAL)cropRect.bottom};
-  for(int yi=0;yi<3;++yi)for(int xi=0;xi<3;++xi){if((xi==1&&yi==1))continue;REAL x=cx[xi],y=cy[yi];g.FillRectangle(&handle,x-5,y-5,10,10);g.DrawRectangle(&hp,x-5,y-5,10,10);}
+  for(int yi=0;yi<3;++yi)for(int xi=0;xi<3;++xi){if((xi==1&&yi==1))continue;REAL x=cx[xi],y=cy[yi];g.FillRectangle(&handle,x-5.0f,y-5.0f,10.0f,10.0f);g.DrawRectangle(&hp,x-5.0f,y-5.0f,10.0f,10.0f);}
   g.Restore(state);
  }
 }
