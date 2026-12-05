@@ -17,6 +17,7 @@
 #include <fstream>
 #include <sstream>
 #include <iomanip>
+#include <process.h>
 #include "pdfium_import.h"
 using namespace Gdiplus;
 #pragma comment(lib,"comctl32.lib")
@@ -26,12 +27,16 @@ using namespace Gdiplus;
 #pragma comment(lib,"ole32.lib")
 namespace {
 enum { ID_ADD=1001, ID_REMOVE, ID_UP, ID_DOWN, ID_LIST=1100, ID_PREVIEW, ID_STATUS, ID_EXPORT, ID_SCAN, ID_ROTATE_LEFT, ID_ROTATE_RIGHT, ID_CROP, ID_SCAN_COLOR=1201, ID_SCAN_GRAY, ID_SCAN_TEXT, ID_SCAN_DEFAULT, ID_UNDO, ID_REDO, ID_SAVE_IMAGES, ID_CLEAR };
+constexpr UINT WM_APP_IMPORT_DONE = WM_APP + 1;
 struct Page { std::wstring path,name,thumbnailPath; int thumbnailIndex=-1; ULONGLONG thumbnailSize=0; FILETIME thumbnailWriteTime{}; };
 std::vector<Page> pages;std::vector<std::vector<Page>> undoHistory,redoHistory;LONG scanIntent=0,scanBias=131072;std::wstring outputFolder;
 HWND wnd,listView,preview,statusBar;
 HIMAGELIST images;
 ULONG_PTR gdipToken;
 HFONT fontHandle;
+HANDLE importThread=nullptr;
+bool importRunning=false,closeAfterImport=false;
+struct ImportResult { HWND owner=nullptr; std::vector<std::wstring> paths; std::vector<Page> accepted; std::vector<std::wstring> failures; };
 int selected=-1;bool pageDragging=false;int pageDragSource=-1,pageDropTarget=-1;HIMAGELIST pageDragImage=nullptr;
 Bitmap* previewBitmap=nullptr;std::wstring previewBitmapPath;UINT previewOriginalWidth=0,previewOriginalHeight=0;ULONGLONG previewFileSize=0;FILETIME previewWriteTime{};
 bool cropMode=false,draggingCrop=false; RECT cropRect{},cropStartRect{}; LONG cropStartX=0,cropStartY=0; int cropDragHandle=0; WNDPROC oldPreviewProc=nullptr;
@@ -188,11 +193,10 @@ void Rebuild(int wanted){
  }
  Select(wanted);if(!SaveSession())SetWindowTextW(statusBar,L"Session autosave failed. Source files remain unchanged.");
 }
-void AddFiles(const std::vector<std::wstring>& paths){
- std::vector<Page> accepted;
- std::vector<std::wstring> failures;
+unsigned __stdcall ImportWorker(void* parameter){
+ ImportResult* result=(ImportResult*)parameter;
  const std::wstring assets=SessionDirectory()+L"\\assets";
- for(const auto& f:paths){
+ for(const auto& f:result->paths){
   const wchar_t* ext=PathFindExtensionW(f.c_str());
   if(ext&&_wcsicmp(ext,L".pdf")==0){
    std::vector<std::wstring> rendered;std::wstring error;
@@ -200,28 +204,47 @@ void AddFiles(const std::vector<std::wstring>& paths){
     std::wstring stem=BaseName(f);size_t dot=stem.find_last_of(L'.');if(dot!=std::wstring::npos)stem.resize(dot);
     for(size_t i=0;i<rendered.size();++i){
      std::wostringstream name;name<<stem<<L" - Page "<<std::setw(3)<<std::setfill(L'0')<<(i+1);
-     accepted.push_back({rendered[i],name.str()});
+     result->accepted.push_back({rendered[i],name.str()});
     }
-   }else{
-    failures.push_back(BaseName(f)+L": "+error);
-   }
+   }else result->failures.push_back(BaseName(f)+L": "+error);
   }else{
    Image im(f.c_str());
-   if(im.GetLastStatus()==Ok)accepted.push_back({f,BaseName(f)});
-   else failures.push_back(BaseName(f)+L": unsupported or unreadable file.");
+   if(im.GetLastStatus()==Ok)result->accepted.push_back({f,BaseName(f)});
+   else result->failures.push_back(BaseName(f)+L": unsupported or unreadable file.");
   }
  }
- if(!accepted.empty()){
-  PushUndo();int before=(int)pages.size();pages.insert(pages.end(),accepted.begin(),accepted.end());Rebuild(before);
+ if(!PostMessageW(result->owner,WM_APP_IMPORT_DONE,0,(LPARAM)result))delete result;
+ return 0;
+}
+void FinishImport(ImportResult* result){
+ if(importThread){CloseHandle(importThread);importThread=nullptr;}
+ importRunning=false;EnableWindow(GetDlgItem(wnd,ID_ADD),TRUE);
+ if(!result->accepted.empty()){
+  PushUndo();int before=(int)pages.size();pages.insert(pages.end(),result->accepted.begin(),result->accepted.end());Rebuild(before);
  }
- if(!failures.empty()){
-  std::wstring message=L"Imported "+std::to_wstring(accepted.size())+L" page(s). Some files could not be imported:\n\n";
-  for(size_t i=0;i<failures.size()&&i<5;++i)message+=L"- "+failures[i]+L"\n";
-  if(failures.size()>5)message+=L"... and "+std::to_wstring(failures.size()-5)+L" more file(s).";
+ if(!result->failures.empty()){
+  std::wstring message=L"Imported "+std::to_wstring(result->accepted.size())+L" page(s). Some files could not be imported:\n\n";
+  for(size_t i=0;i<result->failures.size()&&i<5;++i)message+=L"- "+result->failures[i]+L"\n";
+  if(result->failures.size()>5)message+=L"... and "+std::to_wstring(result->failures.size()-5)+L" more file(s).";
   MessageBoxW(wnd,message.c_str(),L"Import files",MB_OK|MB_ICONWARNING);
- }else if(accepted.empty()&&!paths.empty()){
+ }else if(result->accepted.empty()&&!result->paths.empty()){
   MessageBoxW(wnd,L"No supported PDF or image files could be imported.",L"Import files",MB_OK|MB_ICONINFORMATION);
+ }else{
+  SetWindowTextW(statusBar,L"Import complete.");
  }
+ delete result;
+ if(closeAfterImport){closeAfterImport=false;PostMessageW(wnd,WM_CLOSE,0,0);}
+}
+void AddFiles(const std::vector<std::wstring>& paths){
+ if(paths.empty())return;
+ if(importRunning){SetWindowTextW(statusBar,L"An import is already running.");return;}
+ ImportResult* result=new(std::nothrow) ImportResult;
+ if(!result){MessageBoxW(wnd,L"Not enough memory to start importing.",L"Import files",MB_OK|MB_ICONERROR);return;}
+ result->owner=wnd;result->paths=paths;
+ uintptr_t thread=_beginthreadex(nullptr,0,ImportWorker,result,0,nullptr);
+ if(!thread){delete result;MessageBoxW(wnd,L"Could not start the import worker.",L"Import files",MB_OK|MB_ICONERROR);return;}
+ importThread=(HANDLE)thread;importRunning=true;EnableWindow(GetDlgItem(wnd,ID_ADD),FALSE);
+ SetWindowTextW(statusBar,L"Importing files in the background...");
 }
 void Add(){
  wchar_t b[32768]={};OPENFILENAMEW o{};o.lStructSize=sizeof(o);o.hwndOwner=wnd;
@@ -653,6 +676,8 @@ void DrawPreview(HWND h,HDC dc){
 }
 LRESULT CALLBACK Proc(HWND h,UINT m,WPARAM w,LPARAM l){
  switch(m){
+ case WM_CLOSE:if(importRunning){closeAfterImport=true;SetWindowTextW(statusBar,L"Import is finishing. The application will close when it is done.");return 0;}break;
+ case WM_APP_IMPORT_DONE:FinishImport((ImportResult*)l);return 0;
  case WM_CREATE:{
   wnd=h;fontHandle=CreateFontW(-16,0,0,0,FW_NORMAL,FALSE,FALSE,FALSE,DEFAULT_CHARSET,OUT_DEFAULT_PRECIS,CLIP_DEFAULT_PRECIS,CLEARTYPE_QUALITY,DEFAULT_PITCH,L"Segoe UI");
   DragAcceptFiles(h,TRUE);
