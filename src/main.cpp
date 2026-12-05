@@ -23,9 +23,9 @@ using namespace Gdiplus;
 #pragma comment(lib,"shlwapi.lib")
 #pragma comment(lib,"ole32.lib")
 namespace {
-enum { ID_ADD=1001, ID_REMOVE, ID_UP, ID_DOWN, ID_LIST=1100, ID_PREVIEW, ID_STATUS, ID_EXPORT, ID_SCAN, ID_ROTATE_LEFT, ID_ROTATE_RIGHT, ID_CROP, ID_SCAN_COLOR=1201, ID_SCAN_GRAY, ID_SCAN_TEXT, ID_SCAN_DEFAULT };
+enum { ID_ADD=1001, ID_REMOVE, ID_UP, ID_DOWN, ID_LIST=1100, ID_PREVIEW, ID_STATUS, ID_EXPORT, ID_SCAN, ID_ROTATE_LEFT, ID_ROTATE_RIGHT, ID_CROP, ID_SCAN_COLOR=1201, ID_SCAN_GRAY, ID_SCAN_TEXT, ID_SCAN_DEFAULT, ID_UNDO, ID_REDO };
 struct Page { std::wstring path,name; };
-std::vector<Page> pages;
+std::vector<Page> pages;std::vector<std::vector<Page>> undoHistory,redoHistory;
 HWND wnd,listView,preview,statusBar;
 HIMAGELIST images;
 ULONG_PTR gdipToken;
@@ -38,6 +38,18 @@ std::wstring BaseName(const std::wstring& p){const wchar_t* n=PathFindFileNameW(
 void Status(){
  int count=0;for(int i=ListView_GetNextItem(listView,-1,LVNI_SELECTED);i>=0;i=ListView_GetNextItem(listView,i,LVNI_SELECTED))++count;
  wchar_t b[128];swprintf_s(b,L"%u page(s) | %u selected",(unsigned)pages.size(),(unsigned)count);SetWindowTextW(statusBar,b);
+ if(wnd){EnableWindow(GetDlgItem(wnd,ID_UNDO),!undoHistory.empty());EnableWindow(GetDlgItem(wnd,ID_REDO),!redoHistory.empty());}
+}
+void PushUndo(){
+ undoHistory.push_back(pages);if(undoHistory.size()>50)undoHistory.erase(undoHistory.begin());redoHistory.clear();
+}
+void Undo(){
+ if(undoHistory.empty())return;redoHistory.push_back(pages);pages=std::move(undoHistory.back());undoHistory.pop_back();
+ int keep=selected;if(keep>=(int)pages.size())keep=(int)pages.size()-1;Rebuild(keep);
+}
+void Redo(){
+ if(redoHistory.empty())return;undoHistory.push_back(pages);pages=std::move(redoHistory.back());redoHistory.pop_back();
+ int keep=selected;if(keep>=(int)pages.size())keep=(int)pages.size()-1;Rebuild(keep);
 }
 void Select(int i){selected=(i>=0&&i<(int)pages.size())?i:-1;if(selected>=0)ListView_SetItemState(listView,selected,LVIS_SELECTED|LVIS_FOCUSED,LVIS_SELECTED|LVIS_FOCUSED);InvalidateRect(preview,nullptr,TRUE);Status();}
 void Rebuild(int wanted){
@@ -52,9 +64,8 @@ void Rebuild(int wanted){
  Select(wanted);
 }
 void AddFiles(const std::vector<std::wstring>& paths){
- int before=(int)pages.size();
- for(const auto& f:paths){Image im(f.c_str());if(im.GetLastStatus()==Ok)pages.push_back({f,BaseName(f)});}
- if((int)pages.size()>before)Rebuild(before);
+ std::vector<Page> accepted;for(const auto& f:paths){Image im(f.c_str());if(im.GetLastStatus()==Ok)accepted.push_back({f,BaseName(f)});}
+ if(!accepted.empty()){PushUndo();int before=(int)pages.size();pages.insert(pages.end(),accepted.begin(),accepted.end());Rebuild(before);}
  else if(!paths.empty())MessageBoxW(wnd,L"No supported images could be imported.",L"Import",MB_OK|MB_ICONINFORMATION);
 }
 void Add(){
@@ -72,10 +83,10 @@ std::vector<int> SelectedPageIndices(){
 }
 void Remove(){
  std::vector<int> ids=SelectedPageIndices();if(ids.empty())return;
- int first=ids.front();for(auto it=ids.rbegin();it!=ids.rend();++it)if(*it>=0&&*it<(int)pages.size())pages.erase(pages.begin()+*it);
+ int first=ids.front();PushUndo();for(auto it=ids.rbegin();it!=ids.rend();++it)if(*it>=0&&*it<(int)pages.size())pages.erase(pages.begin()+*it);
  if(first>=(int)pages.size())first=(int)pages.size()-1;Rebuild(first);
 }
-void Move(int d){if(selected<0)return;int n=selected+d;if(n<0||n>=(int)pages.size())return;std::swap(pages[selected],pages[n]);Rebuild(n);}
+void Move(int d){if(selected<0)return;int n=selected+d;if(n<0||n>=(int)pages.size())return;PushUndo();std::swap(pages[selected],pages[n]);Rebuild(n);}
 
 bool EncodeJpeg(const std::wstring& path,std::vector<BYTE>& data,REAL& widthPt,REAL& heightPt,ULONG quality){
  Image source(path.c_str());if(source.GetLastStatus()!=Ok||source.GetWidth()==0||source.GetHeight()==0)return false;
@@ -143,7 +154,7 @@ bool RotateSelected(bool clockwise){
  if(GetImageEncoders(count,size,codecs)!=Ok){return false;}
  CLSID jpeg={};bool found=false;for(UINT i=0;i<count;++i)if(wcscmp(codecs[i].MimeType,L"image/jpeg")==0){jpeg=codecs[i].Clsid;found=true;break;}
  if(!found||source.Save(output.c_str(),&jpeg,nullptr)!=Ok){DeleteFileW(output.c_str());return false;}
- pages[selected].path=output;Rebuild(selected);return true;
+ PushUndo();pages[selected].path=output;Rebuild(selected);return true;
 }
 void RotatePage(bool clockwise){
  if(selected<0)return;
@@ -176,7 +187,7 @@ bool ApplyCrop(RECT r){
  Bitmap* cropped=source.Clone(x1,y1,x2-x1,y2-y1,PixelFormat32bppARGB);if(!cropped||cropped->GetLastStatus()!=Ok){delete cropped;return false;}
  wchar_t dir[MAX_PATH]={},name[MAX_PATH]={};GetTempPathW(MAX_PATH,dir);GetTempFileNameW(dir,L"SPA",0,name);std::wstring output=name;DeleteFileW(name);output+=L".jpg";
  bool ok=SaveJpeg(*cropped,output);delete cropped;if(!ok){DeleteFileW(output.c_str());return false;}
- pages[selected].path=output;cropMode=false;draggingCrop=false;SetWindowTextW(GetDlgItem(wnd,ID_CROP),L"Crop");Rebuild(selected);return true;
+ PushUndo();pages[selected].path=output;cropMode=false;draggingCrop=false;SetWindowTextW(GetDlgItem(wnd,ID_CROP),L"Crop");Rebuild(selected);return true;
 }
 int CropHandleAt(int x,int y){
  const int t=12;int h=0;
@@ -311,7 +322,7 @@ bool ScanFromWia(){
  bool saved=InvokeDispatch(result.pdispVal,L"SaveFile",DISPATCH_METHOD,nullptr,&saveArg,1);
  VariantClear(&saveArg);VariantClear(&result);
  if(!saved||GetFileAttributesW(output.c_str())==INVALID_FILE_ATTRIBUTES){DeleteFileW(output.c_str());MessageBoxW(wnd,L"The scanner did not return an image.",L"Scan",MB_OK|MB_ICONWARNING);return false;}
- pages.push_back({output,BaseName(output)});Rebuild((int)pages.size()-1);return true;
+ PushUndo();pages.push_back({output,BaseName(output)});Rebuild((int)pages.size()-1);return true;
 }
 void ShowScanMenu(){ ScanFromWia(); }
 
@@ -343,14 +354,14 @@ LRESULT CALLBACK Proc(HWND h,UINT m,WPARAM w,LPARAM l){
   wnd=h;fontHandle=CreateFontW(-16,0,0,0,FW_NORMAL,FALSE,FALSE,FALSE,DEFAULT_CHARSET,OUT_DEFAULT_PRECIS,CLIP_DEFAULT_PRECIS,CLEARTYPE_QUALITY,DEFAULT_PITCH,L"Segoe UI");
   DragAcceptFiles(h,TRUE);
   auto button=[&](int id,const wchar_t* t,int x,int width){HWND b=CreateWindowW(L"BUTTON",t,WS_CHILD|WS_VISIBLE|BS_PUSHBUTTON,x,12,width,32,h,(HMENU)(INT_PTR)id,nullptr,nullptr);SendMessageW(b,WM_SETFONT,(WPARAM)fontHandle,TRUE);};
-  button(ID_ADD,L"Add images",12,104);button(ID_REMOVE,L"Remove selected",124,124);button(ID_UP,L"Move up",244,84);button(ID_DOWN,L"Move down",336,96);button(ID_EXPORT,L"Export PDF",440,100);button(ID_SCAN,L"Scan",548,76);button(ID_ROTATE_LEFT,L"Rotate left",632,96);button(ID_ROTATE_RIGHT,L"Rotate right",736,104);button(ID_CROP,L"Crop",848,72);
+  button(ID_UNDO,L"Undo",12,64);button(ID_REDO,L"Redo",82,64);button(ID_ADD,L"Add images",152,96);button(ID_REMOVE,L"Remove selected",254,124);button(ID_UP,L"Move up",384,72);button(ID_DOWN,L"Move down",464,82);button(ID_EXPORT,L"Export PDF",554,92);button(ID_SCAN,L"Scan",652,64);button(ID_ROTATE_LEFT,L"Rotate left",724,88);button(ID_ROTATE_RIGHT,L"Rotate right",818,88);button(ID_CROP,L"Crop",914,64);
   listView=CreateWindowW(WC_LISTVIEWW,L"",WS_CHILD|WS_VISIBLE|WS_BORDER|LVS_ICON|LVS_SHOWSELALWAYS,12,56,330,500,h,(HMENU)(INT_PTR)ID_LIST,nullptr,nullptr);
   ListView_SetExtendedListViewStyle(listView,LVS_EX_BORDERSELECT|LVS_EX_DOUBLEBUFFER);images=ImageList_Create(112,142,ILC_COLOR32|ILC_MASK,8,8);ListView_SetImageList(listView,images,LVSIL_NORMAL);
   preview=CreateWindowW(L"STATIC",L"",WS_CHILD|WS_VISIBLE|WS_BORDER|SS_NOTIFY,354,56,620,500,h,(HMENU)(INT_PTR)ID_PREVIEW,nullptr,nullptr);
   statusBar=CreateWindowW(L"STATIC",L"Ready",WS_CHILD|WS_VISIBLE|SS_LEFT,14,570,950,24,h,(HMENU)(INT_PTR)ID_STATUS,nullptr,nullptr);
   for(HWND c:{listView,preview,statusBar})SendMessageW(c,WM_SETFONT,(WPARAM)fontHandle,TRUE);oldPreviewProc=(WNDPROC)SetWindowLongPtrW(preview,GWLP_WNDPROC,(LONG_PTR)PreviewProc);Status();return 0;}
  case WM_SIZE:{int x=LOWORD(l),y=HIWORD(l);if(listView)MoveWindow(listView,12,56,330,y-100,TRUE);if(preview)MoveWindow(preview,354,56,x-366,y-100,TRUE);if(statusBar)MoveWindow(statusBar,14,y-34,x-28,24,TRUE);return 0;}
- case WM_COMMAND:switch(LOWORD(w)){case ID_ADD:Add();return 0;case ID_REMOVE:Remove();return 0;case ID_UP:Move(-1);return 0;case ID_DOWN:Move(1);return 0;case ID_EXPORT:ExportPdf();return 0;case ID_SCAN:ShowScanMenu();return 0;case ID_ROTATE_LEFT:RotatePage(false);return 0;case ID_ROTATE_RIGHT:RotatePage(true);return 0;case ID_CROP:BeginCrop();return 0;}break;
+ case WM_COMMAND:switch(LOWORD(w)){case ID_UNDO:Undo();return 0;case ID_REDO:Redo();return 0;case ID_ADD:Add();return 0;case ID_REMOVE:Remove();return 0;case ID_UP:Move(-1);return 0;case ID_DOWN:Move(1);return 0;case ID_EXPORT:ExportPdf();return 0;case ID_SCAN:ShowScanMenu();return 0;case ID_ROTATE_LEFT:RotatePage(false);return 0;case ID_ROTATE_RIGHT:RotatePage(true);return 0;case ID_CROP:BeginCrop();return 0;}break;
  case WM_MOUSEMOVE:if(pageDragging){
   POINT pt{};GetCursorPos(&pt);ScreenToClient(listView,&pt);
   if(pageDragImage)ImageList_DragMove(pt.x,pt.y);
@@ -365,7 +376,7 @@ LRESULT CALLBACK Proc(HWND h,UINT m,WPARAM w,LPARAM l){
   if(pageDragImage){ImageList_DragLeave(listView);ImageList_EndDrag();ImageList_Destroy(pageDragImage);pageDragImage=nullptr;}
   pageDragSource=pageDropTarget=-1;
   if(from>=0&&from<(int)pages.size()&&to>=0&&to<(int)pages.size()&&from!=to){
-   Page moving=pages[from];pages.erase(pages.begin()+from);if(from<to)--to;
+   PushUndo();Page moving=pages[from];pages.erase(pages.begin()+from);if(from<to)--to;
    to=(std::max)(0,(std::min)(to,(int)pages.size()));pages.insert(pages.begin()+to,moving);Rebuild(to);
   }
   return 0;
@@ -396,7 +407,10 @@ LRESULT CALLBACK Proc(HWND h,UINT m,WPARAM w,LPARAM l){
    }else if(((LPNMHDR)l)->code==LVN_KEYDOWN){
     NMLVKEYDOWN* key=(NMLVKEYDOWN*)l;
     if(key->wVKey==VK_DELETE){Remove();return 0;}
-    if(key->wVKey=='A'&&(GetKeyState(VK_CONTROL)&0x8000)){ListView_SetItemState(listView,-1,LVIS_SELECTED,LVIS_SELECTED);return 0;}
+    if(GetKeyState(VK_CONTROL)&0x8000){
+     if(key->wVKey=='A'){ListView_SetItemState(listView,-1,LVIS_SELECTED,LVIS_SELECTED);return 0;}
+     if(key->wVKey=='Z'){Undo();return 0;}if(key->wVKey=='Y'){Redo();return 0;}
+    }
    }
   }break;
  case WM_DESTROY:DragAcceptFiles(h,FALSE);if(pageDragImage){ImageList_EndDrag();ImageList_Destroy(pageDragImage);}if(images)ImageList_Destroy(images);if(fontHandle)DeleteObject(fontHandle);PostQuitMessage(0);return 0;
