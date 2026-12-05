@@ -381,11 +381,18 @@ LRESULT CALLBACK PreviewProc(HWND h,UINT m,WPARAM w,LPARAM l){
   }return 0;
  }
  if(m==WM_LBUTTONDBLCLK&&!cropMode){previewZoom=1.0f;previewPanX=previewPanY=0;InvalidateRect(h,nullptr,FALSE);return 0;}
+ if(m==WM_CAPTURECHANGED){
+  if(previewPanning)previewPanning=false;
+  if(draggingCrop){draggingCrop=false;cropDragHandle=CROP_NONE;InvalidateRect(h,nullptr,FALSE);}
+ }
  if(cropMode&&m==WM_KEYDOWN&&w==VK_ESCAPE){
   if(draggingCrop&&GetCapture()==h)ReleaseCapture();draggingCrop=false;cropMode=false;cropDragHandle=CROP_NONE;
   SetWindowTextW(GetDlgItem(wnd,ID_CROP),L"Crop");SetWindowTextW(statusBar,L"Crop cancelled.");InvalidateRect(h,nullptr,FALSE);return 0;
  }
- if(cropMode&&m==WM_SETCURSOR){SetCursor(LoadCursor(nullptr,draggingCrop?IDC_SIZEALL:IDC_CROSS));return TRUE;}
+ if(cropMode&&m==WM_SETCURSOR){
+  POINT p{};GetCursorPos(&p);ScreenToClient(h,&p);
+  SetCursor(LoadCursorW(nullptr,draggingCrop?IDC_SIZEALL:CropCursorName(CropHandleAt(p.x,p.y))));return TRUE;
+ }
  if(cropMode&&m==WM_LBUTTONDOWN){
   int x=GET_X_LPARAM(l),y=GET_Y_LPARAM(l);cropDragHandle=CropHandleAt(x,y);
   if(cropDragHandle){SetFocus(h);draggingCrop=true;cropStartX=x;cropStartY=y;cropStartRect=cropRect;SetCapture(h);}return 0;
