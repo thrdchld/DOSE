@@ -164,7 +164,7 @@ bool ApplyCrop(RECT r){
  Bitmap* cropped=source.Clone(x1,y1,x2-x1,y2-y1,PixelFormat32bppARGB);if(!cropped||cropped->GetLastStatus()!=Ok){delete cropped;return false;}
  wchar_t dir[MAX_PATH]={},name[MAX_PATH]={};GetTempPathW(MAX_PATH,dir);GetTempFileNameW(dir,L"SPA",0,name);std::wstring output=name;DeleteFileW(name);output+=L".jpg";
  bool ok=SaveJpeg(*cropped,output);delete cropped;if(!ok){DeleteFileW(output.c_str());return false;}
- pages[selected].path=output;cropMode=false;draggingCrop=false;Rebuild(selected);return true;
+ pages[selected].path=output;cropMode=false;draggingCrop=false;SetWindowTextW(GetDlgItem(wnd,ID_CROP),L"Crop");Rebuild(selected);return true;
 }
 int CropHandleAt(int x,int y){
  const int t=12;int h=0;
