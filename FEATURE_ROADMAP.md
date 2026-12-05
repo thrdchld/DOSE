@@ -20,8 +20,8 @@ This roadmap follows the supplied `pdf_arranger_offline.html` as the primary UI 
 - Thumbnail page grid, native multi-select, Ctrl+A, batch delete, Clear All, and multi-page drag reorder.
 - Undo/redo for page operations and edits, up to 50 steps.
 - Background image/PDF import and background PDF/JPEG/PNG export workers.
-- Grouped native toolbar and resizable thumbnail workspace; removing the permanently visible preview and moving editing into a double-click page editor is the next UI task.
-- Crop, rotate, zoom, pan, and fit reset; direct-drag crop selection is implemented, editor-window workflow remains to be completed.
+- Grouped native toolbar and resizable thumbnail workspace; page editing opens in a separate editor window on double-click.
+- Crop, rotate, zoom, pan, and fit reset in a separate editor window; direct-drag crop selection and Reset Crop are implemented.
 - Merged multi-page A4 PDF export and separate-PDF export.
 - JPEG/PNG batch export.
 - Local workspace autosave and restore.
@@ -53,7 +53,7 @@ This roadmap follows the supplied `pdf_arranger_offline.html` as the primary UI 
 ### 2. Native UI redesign to match the supplied HTML (in progress)
 Treat `pdf_arranger_offline.html` as the visual and interaction specification:
 - **Implemented:** grouped native toolbar for import/scan, export, undo/redo, page edits, and cleanup.
-- **Implemented:** responsive ListView thumbnail grid. **Remaining:** remove the permanent preview panel and open a dedicated editor on page double-click.
+- **Implemented:** responsive ListView thumbnail grid with no permanent preview panel; double-click opens a dedicated editor window.
 - **Implemented:** native Ctrl/Shift multi-selection and batch movement of selected pages through drag-and-drop.
 - **Implemented:** visible blue insertion marker while dragging pages.
 - **Remaining:** validate drag-marquee selection and insertion behavior on Windows 7/10/11; refine only if runtime testing exposes issues.
