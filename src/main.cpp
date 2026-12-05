@@ -32,6 +32,7 @@ constexpr UINT WM_APP_EXPORT_DONE = WM_APP + 2;
 struct Page { std::wstring path,name,thumbnailPath; int thumbnailIndex=-1; ULONGLONG thumbnailSize=0; FILETIME thumbnailWriteTime{}; };
 std::vector<Page> pages;std::vector<std::vector<Page>> undoHistory,redoHistory;LONG scanIntent=0,scanBias=131072;std::wstring outputFolder;
 HWND wnd,listView,preview,statusBar;
+WNDPROC oldListProc=nullptr;
 HWND toolbarSeparators[4]{};
 HIMAGELIST images;
 ULONG_PTR gdipToken;
@@ -47,6 +48,7 @@ Bitmap* previewBitmap=nullptr;std::wstring previewBitmapPath;UINT previewOrigina
 bool cropMode=false,draggingCrop=false; RECT cropRect{},cropStartRect{}; LONG cropStartX=0,cropStartY=0; int cropDragHandle=0; WNDPROC oldPreviewProc=nullptr;
 REAL previewZoom=1.0f,previewPanX=0.0f,previewPanY=0.0f;bool previewPanning=false;POINT previewPanStart{};REAL previewPanOriginX=0,previewPanOriginY=0;
 enum { CROP_NONE=0,CROP_LEFT=1,CROP_RIGHT=2,CROP_TOP=4,CROP_BOTTOM=8,CROP_MOVE=16 };
+LRESULT CALLBACK ListViewProc(HWND h,UINT m,WPARAM w,LPARAM l);
 void DrawPreview(HWND h,HDC dc);
 void LayoutMain(int width,int height){
  const int ids[]={ID_ADD,ID_SCAN,ID_EXPORT,ID_SAVE_IMAGES,ID_UNDO,ID_REDO,ID_ROTATE_LEFT,ID_ROTATE_RIGHT,ID_CROP,ID_UP,ID_DOWN,ID_REMOVE,ID_CLEAR};
@@ -563,6 +565,28 @@ LRESULT CALLBACK PreviewProc(HWND h,UINT m,WPARAM w,LPARAM l){
  return CallWindowProcW(oldPreviewProc,h,m,w,l);
 }
 
+
+LRESULT CALLBACK ListViewProc(HWND h,UINT m,WPARAM w,LPARAM l){
+ LRESULT result=CallWindowProcW(oldListProc,h,m,w,l);
+ if(m==WM_PAINT&&pageDragging&&pageDropTarget>=0){
+  HDC dc=GetDC(h);
+  if(dc){
+   HPEN pen=CreatePen(PS_SOLID,3,RGB(37,99,235));
+   HGDIOBJ previous=SelectObject(dc,pen);
+   RECT item{};int count=ListView_GetItemCount(h);int x=-1,top=4,bottom=0;
+   if(pageDropTarget<count&&ListView_GetItemRect(h,pageDropTarget,&item,LVIR_BOUNDS)){
+    x=item.left-3;top=(std::max)(2,item.top-3);bottom=item.bottom+3;
+   }else if(count>0&&ListView_GetItemRect(h,count-1,&item,LVIR_BOUNDS)){
+    x=item.right+3;top=(std::max)(2,item.top-3);bottom=item.bottom+3;
+   }
+   RECT client{};GetClientRect(h,&client);
+   if(x>=0){if(x>=client.right)x=client.right-3;MoveToEx(dc,x,top,nullptr);LineTo(dc,x,bottom);MoveToEx(dc,x-4,top,nullptr);LineTo(dc,x+4,top);MoveToEx(dc,x-4,bottom,nullptr);LineTo(dc,x+4,bottom);}
+   SelectObject(dc,previous);DeleteObject(pen);ReleaseDC(h,dc);
+  }
+ }
+ return result;
+}
+
 unsigned __stdcall ExportWorker(void* parameter){
  ExportResult* result=(ExportResult*)parameter;
  try{
@@ -756,8 +780,9 @@ LRESULT CALLBACK Proc(HWND h,UINT m,WPARAM w,LPARAM l){
   for(int i=0;i<4;++i)toolbarSeparators[i]=CreateWindowW(L"STATIC",L"",WS_CHILD|WS_VISIBLE|SS_ETCHEDVERT,0,0,2,32,h,nullptr,nullptr,nullptr);
   listView=CreateWindowW(WC_LISTVIEWW,L"",WS_CHILD|WS_VISIBLE|WS_BORDER|LVS_ICON|LVS_SHOWSELALWAYS|LVS_AUTOARRANGE|LVS_ALIGNTOP,12,62,650,500,h,(HMENU)(INT_PTR)ID_LIST,nullptr,nullptr);
   ListView_SetExtendedListViewStyle(listView,LVS_EX_BORDERSELECT|LVS_EX_DOUBLEBUFFER);
-  ListView_SetBkColor(listView,RGB(245,247,250));ListView_SetTextBkColor(listView,RGB(245,247,250));ListView_SetTextColor(listView,RGB(45,55,72));ListView_SetIconSpacing(listView,156,180);
-  images=ImageList_Create(112,142,ILC_COLOR32|ILC_MASK,8,8);ListView_SetImageList(listView,images,LVSIL_NORMAL);
+  ListView_SetBkColor(listView,RGB(245,247,250));ListView_SetTextBkColor(listView,RGB(245,247,250));ListView_SetTextColor(listView,RGB(45,55,72));
+  images=ImageList_Create(112,142,ILC_COLOR32|ILC_MASK,8,8);ListView_SetImageList(listView,images,LVSIL_NORMAL);ListView_SetIconSpacing(listView,156,180);
+  oldListProc=(WNDPROC)SetWindowLongPtrW(listView,GWLP_WNDPROC,(LONG_PTR)ListViewProc);
   preview=CreateWindowW(L"STATIC",L"",WS_CHILD|WS_VISIBLE|WS_BORDER|SS_NOTIFY,674,62,470,500,h,(HMENU)(INT_PTR)ID_PREVIEW,nullptr,nullptr);
   statusBar=CreateWindowW(L"STATIC",L"Ready",WS_CHILD|WS_VISIBLE|SS_LEFT,14,570,950,24,h,(HMENU)(INT_PTR)ID_STATUS,nullptr,nullptr);
   for(HWND c:{listView,preview,statusBar})SendMessageW(c,WM_SETFONT,(WPARAM)fontHandle,TRUE);oldPreviewProc=(WNDPROC)SetWindowLongPtrW(preview,GWLP_WNDPROC,(LONG_PTR)PreviewProc);RECT client{};GetClientRect(h,&client);LayoutMain(client.right,client.bottom);LoadScanProfile();LoadOutputFolder();if(!LoadSession())Status();return 0;}
@@ -768,15 +793,15 @@ LRESULT CALLBACK Proc(HWND h,UINT m,WPARAM w,LPARAM l){
   POINT pt{};GetCursorPos(&pt);ScreenToClient(listView,&pt);
   if(pageDragImage)ImageList_DragMove(pt.x,pt.y);
   LVHITTESTINFO hit{};hit.pt=pt;int target=ListView_HitTest(listView,&hit);
-  if(target>=0)pageDropTarget=target;
-  else pageDropTarget=pt.y<0?0:(int)pages.size();
+  int nextTarget=target>=0?target:(pt.y<0?0:(int)pages.size());
+  if(nextTarget!=pageDropTarget){pageDropTarget=nextTarget;InvalidateRect(listView,nullptr,FALSE);}
   return 0;
  }
  case WM_LBUTTONUP:if(pageDragging){
   int from=pageDragSource,to=pageDropTarget;pageDragging=false;
   if(GetCapture()==h)ReleaseCapture();
   if(pageDragImage){ImageList_DragLeave(listView);ImageList_EndDrag();ImageList_Destroy(pageDragImage);pageDragImage=nullptr;}
-  pageDragSource=pageDropTarget=-1;
+  pageDragSource=pageDropTarget=-1;InvalidateRect(listView,nullptr,FALSE);
   if(from>=0&&from<(int)pages.size()&&to>=0&&to<=(int)pages.size()){
    std::vector<bool> movingMask(pages.size(),false);
    std::vector<int> movingIndices;
@@ -812,7 +837,7 @@ LRESULT CALLBACK Proc(HWND h,UINT m,WPARAM w,LPARAM l){
  }
  case WM_CAPTURECHANGED:if(pageDragging){
   if(pageDragImage){ImageList_DragLeave(listView);ImageList_EndDrag();ImageList_Destroy(pageDragImage);pageDragImage=nullptr;}
-  pageDragging=false;pageDragSource=pageDropTarget=-1;
+  pageDragging=false;pageDragSource=pageDropTarget=-1;InvalidateRect(listView,nullptr,FALSE);
  }break;
  case WM_DROPFILES:{
   HDROP drop=(HDROP)w;UINT count=DragQueryFileW(drop,0xFFFFFFFF,nullptr,0);std::vector<std::wstring> dropped;dropped.reserve(count);
@@ -828,7 +853,7 @@ LRESULT CALLBACK Proc(HWND h,UINT m,WPARAM w,LPARAM l){
    }else if(((LPNMHDR)l)->code==LVN_BEGINDRAG){
     NMLISTVIEW* info=(NMLISTVIEW*)l;
     if(info->iItem>=0){
-     pageDragging=true;pageDragSource=info->iItem;pageDropTarget=info->iItem;selected=info->iItem;
+     pageDragging=true;pageDragSource=info->iItem;pageDropTarget=info->iItem;selected=info->iItem;InvalidateRect(listView,nullptr,FALSE);
      POINT pt=info->ptAction;pageDragImage=ListView_CreateDragImage(listView,info->iItem,&pt);
      if(pageDragImage){ImageList_BeginDrag(pageDragImage,0,0,0);ImageList_DragEnter(listView,pt.x,pt.y);}
      SetCapture(h);
