@@ -795,14 +795,12 @@ LRESULT CALLBACK Proc(HWND h,UINT m,WPARAM w,LPARAM l){
     for(int i=0;i<(int)pages.size();++i){
      if(movingMask[i])movingPages.push_back(pages[i]);else remaining.push_back(pages[i]);
     }
+    std::vector<Page> reordered=remaining;
+    reordered.insert(reordered.begin()+insertAt,movingPages.begin(),movingPages.end());
     bool changed=false;
-    for(int k=0;k<(int)movingPages.size();++k){
-     if(insertAt+k>=(int)remaining.size()||remaining[insertAt+k].path!=movingPages[k].path){changed=true;break;}
-    }
+    for(int i=0;i<(int)pages.size();++i)if(pages[i].path!=reordered[i].path){changed=true;break;}
     if(changed){
-     PushUndo();pages=std::move(remaining);
-     pages.insert(pages.begin()+insertAt,movingPages.begin(),movingPages.end());
-     Rebuild(insertAt);
+     PushUndo();pages=std::move(reordered);Rebuild(insertAt);
      ListView_SetItemState(listView,-1,0,LVIS_SELECTED|LVIS_FOCUSED);
      for(int k=0;k<(int)movingPages.size();++k)
       ListView_SetItemState(listView,insertAt+k,LVIS_SELECTED|(k==0?LVIS_FOCUSED:0),LVIS_SELECTED|(k==0?LVIS_FOCUSED:0));
