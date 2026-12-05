@@ -26,7 +26,7 @@ using namespace Gdiplus;
 namespace {
 enum { ID_ADD=1001, ID_REMOVE, ID_UP, ID_DOWN, ID_LIST=1100, ID_PREVIEW, ID_STATUS, ID_EXPORT, ID_SCAN, ID_ROTATE_LEFT, ID_ROTATE_RIGHT, ID_CROP, ID_SCAN_COLOR=1201, ID_SCAN_GRAY, ID_SCAN_TEXT, ID_SCAN_DEFAULT, ID_UNDO, ID_REDO, ID_SAVE_IMAGES };
 struct Page { std::wstring path,name; };
-std::vector<Page> pages;std::vector<std::vector<Page>> undoHistory,redoHistory;
+std::vector<Page> pages;std::vector<std::vector<Page>> undoHistory,redoHistory;LONG scanIntent=0,scanBias=131072;
 HWND wnd,listView,preview,statusBar;
 HIMAGELIST images;
 ULONG_PTR gdipToken;
@@ -96,6 +96,16 @@ bool SaveSession(){
  if(!MoveFileExW(temp.c_str(),manifest.c_str(),MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH)){DeleteFileW(temp.c_str());return false;}
  for(size_t i=0;i<pages.size();++i)pages[i].path=stored[i];
  return true;
+}
+void SaveScanProfile(){
+ std::wstring dir=SessionDirectory();if(dir.empty())return;std::wstring file=dir+L"\\settings.ini";
+ wchar_t value[32]={};_itow_s(scanIntent,value,10);WritePrivateProfileStringW(L"Scan",L"Intent",value,file.c_str());
+ _itow_s(scanBias,value,10);WritePrivateProfileStringW(L"Scan",L"Bias",value,file.c_str());
+}
+void LoadScanProfile(){
+ std::wstring dir=SessionDirectory();if(dir.empty())return;std::wstring file=dir+L"\\settings.ini";
+ scanIntent=GetPrivateProfileIntW(L"Scan",L"Intent",0,file.c_str());
+ scanBias=GetPrivateProfileIntW(L"Scan",L"Bias",131072,file.c_str());
 }
 bool LoadSession(){
  std::wstring dir=SessionDirectory();if(dir.empty())return false;
@@ -445,8 +455,8 @@ bool ScanFromWia(){
  if(FAILED(hr)||!dialog){MessageBoxW(wnd,L"Could not start the Windows scanner service. Check that a scanner driver is installed.",L"Scan",MB_OK|MB_ICONWARNING);return false;}
  VARIANT args[7];for(auto& v:args)VariantInit(&v);
  args[6].vt=VT_I4;args[6].lVal=1; // Scanner device
- args[5].vt=VT_I4;args[5].lVal=0; // Unspecified intent
- args[4].vt=VT_I4;args[4].lVal=0; // Minimize quality bias
+ args[5].vt=VT_I4;args[5].lVal=scanIntent; // Color, grayscale, text, or driver default
+ args[4].vt=VT_I4;args[4].lVal=scanBias; // WIA image bias preset
  args[3].vt=VT_BSTR;args[3].bstrVal=SysAllocString(L"{B96B3CAE-0728-11D3-9D7B-0000F81EF32E}"); // JPEG
  args[2].vt=VT_BOOL;args[2].boolVal=VARIANT_FALSE;
  args[1].vt=VT_BOOL;args[1].boolVal=VARIANT_TRUE;
@@ -463,7 +473,21 @@ bool ScanFromWia(){
  if(!saved||GetFileAttributesW(output.c_str())==INVALID_FILE_ATTRIBUTES){DeleteFileW(output.c_str());MessageBoxW(wnd,L"The scanner did not return an image.",L"Scan",MB_OK|MB_ICONWARNING);return false;}
  PushUndo();pages.push_back({output,BaseName(output)});Rebuild((int)pages.size()-1);return true;
 }
-void ShowScanMenu(){ ScanFromWia(); }
+void ShowScanMenu(){
+ HMENU menu=CreatePopupMenu();if(!menu)return;
+ AppendMenuW(menu,MF_STRING,1,L"Color - maximize quality");
+ AppendMenuW(menu,MF_STRING,2,L"Grayscale - maximize quality");
+ AppendMenuW(menu,MF_STRING,3,L"Text - minimize file size");
+ AppendMenuW(menu,MF_STRING,4,L"Driver default");
+ RECT r{};GetWindowRect(GetDlgItem(wnd,ID_SCAN),&r);
+ int choice=TrackPopupMenu(menu,TPM_RETURNCMD|TPM_NONOTIFY|TPM_RIGHTBUTTON,r.left,r.bottom,0,wnd,nullptr);DestroyMenu(menu);
+ if(!choice)return;
+ if(choice==1){scanIntent=1;scanBias=131072;}
+ else if(choice==2){scanIntent=2;scanBias=131072;}
+ else if(choice==3){scanIntent=4;scanBias=65536;}
+ else{scanIntent=0;scanBias=131072;}
+ SaveScanProfile();ScanFromWia();
+}
 
 void DrawPreview(HWND h,HDC dc){
  RECT rc{};GetClientRect(h,&rc);Graphics g(dc);g.SetSmoothingMode(SmoothingModeAntiAlias);g.Clear(Color(255,238,240,243));
@@ -498,7 +522,7 @@ LRESULT CALLBACK Proc(HWND h,UINT m,WPARAM w,LPARAM l){
   ListView_SetExtendedListViewStyle(listView,LVS_EX_BORDERSELECT|LVS_EX_DOUBLEBUFFER);images=ImageList_Create(112,142,ILC_COLOR32|ILC_MASK,8,8);ListView_SetImageList(listView,images,LVSIL_NORMAL);
   preview=CreateWindowW(L"STATIC",L"",WS_CHILD|WS_VISIBLE|WS_BORDER|SS_NOTIFY,354,56,620,500,h,(HMENU)(INT_PTR)ID_PREVIEW,nullptr,nullptr);
   statusBar=CreateWindowW(L"STATIC",L"Ready",WS_CHILD|WS_VISIBLE|SS_LEFT,14,570,950,24,h,(HMENU)(INT_PTR)ID_STATUS,nullptr,nullptr);
-  for(HWND c:{listView,preview,statusBar})SendMessageW(c,WM_SETFONT,(WPARAM)fontHandle,TRUE);oldPreviewProc=(WNDPROC)SetWindowLongPtrW(preview,GWLP_WNDPROC,(LONG_PTR)PreviewProc);if(!LoadSession())Status();return 0;}
+  for(HWND c:{listView,preview,statusBar})SendMessageW(c,WM_SETFONT,(WPARAM)fontHandle,TRUE);oldPreviewProc=(WNDPROC)SetWindowLongPtrW(preview,GWLP_WNDPROC,(LONG_PTR)PreviewProc);LoadScanProfile();if(!LoadSession())Status();return 0;}
  case WM_SIZE:{int x=LOWORD(l),y=HIWORD(l);if(listView)MoveWindow(listView,12,56,330,y-100,TRUE);if(preview)MoveWindow(preview,354,56,x-366,y-100,TRUE);if(statusBar)MoveWindow(statusBar,14,y-34,x-28,24,TRUE);return 0;}
  case WM_COMMAND:switch(LOWORD(w)){case ID_UNDO:Undo();return 0;case ID_REDO:Redo();return 0;case ID_SAVE_IMAGES:ExportImages();return 0;case ID_ADD:Add();return 0;case ID_REMOVE:Remove();return 0;case ID_UP:Move(-1);return 0;case ID_DOWN:Move(1);return 0;case ID_EXPORT:ExportPdf();return 0;case ID_SCAN:ShowScanMenu();return 0;case ID_ROTATE_LEFT:RotatePage(false);return 0;case ID_ROTATE_RIGHT:RotatePage(true);return 0;case ID_CROP:BeginCrop();return 0;}break;
  case WM_MOUSEMOVE:if(pageDragging){
