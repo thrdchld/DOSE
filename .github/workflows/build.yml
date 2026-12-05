@@ -52,6 +52,6 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: dose-windows-x86
-          path: ScanAndPdfArranger-Windows-x86.zip
+          path: DOSE-Windows-x86.zip
           if-no-files-found: error
           retention-days: 14
