@@ -19,16 +19,18 @@ This roadmap combines the accepted project blueprint with the workflow ideas in 
 - Undo/redo for adding, removing, clearing, reordering, scanning, rotating, and cropping pages; history is limited to 50 steps.
 - Rotate and crop; crop frame has edge/corner resize handles and can be moved by dragging inside it.
 - Preview zoom, pan, and fit reset.
-- Multi-page A4 PDF export with High/Balanced/Smaller quality settings.
+- Merged multi-page A4 PDF export and separate-PDF export, with selected-page or all-page behavior.
+- PDF quality presets: High, Balanced, and Smaller.
 - Batch JPEG/PNG image export with automatic non-overwriting filenames.
+- Remembered export folder.
 - Local workspace autosave and restore, with persisted image copies under the user's Local AppData directory.
 - Common keyboard shortcuts for import, export, selection, deletion, undo/redo, and page navigation.
 
 ### Still planned
 - Direct DPI controls and reusable custom scanner profiles beyond the built-in WIA intent presets.
 - TWAIN as an optional scanner backend.
-- PDF import and separate-PDF export, after evaluating a suitable dependency.
-- Persistent output-folder preferences, more filename-conflict policies, and additional session management controls.
+- PDF import, after evaluating a suitable dependency.
+- More filename-conflict policies and session management controls.
 
 ## Complete planned workflow
 
@@ -37,6 +39,7 @@ This roadmap combines the accepted project blueprint with the workflow ideas in 
 - Reusable scan profiles with DPI, color mode, and quality preferences where the driver exposes those settings.
 - Import multiple JPG, JPEG, PNG, BMP, TIF, and TIFF images through file picker and drag-and-drop.
 - Evaluate TWAIN as a secondary scanner backend after the WIA profile workflow is stable.
+- Evaluate PDF import using a suitable renderer with verified x86 and Windows 7 support.
 
 ### 2. Organize pages
 - Thumbnail/page workspace with clear selected-page state.
@@ -50,10 +53,11 @@ This roadmap combines the accepted project blueprint with the workflow ideas in 
 
 ### 3. Export and files
 - Multi-page PDF export, fixed A4, portrait/landscape chosen per page.
+- Merged or separate PDF output.
 - PDF image quality presets: High, Balanced, Smaller.
 - Export selected/all pages as JPEG or PNG.
-- Output-folder preference and filename conflict handling.
-- Evaluate importing existing PDFs and exporting separate PDFs as an advanced extension; these require a PDF parsing/rendering dependency and are not assumed to be free of packaging or Windows 7 compatibility costs.
+- Remembered output folder and automatic non-overwriting filenames.
+- Further filename-conflict policies remain optional polish.
 
 ### 4. Session and usability
 - Restore the previous working session after restart.
@@ -62,10 +66,9 @@ This roadmap combines the accepted project blueprint with the workflow ideas in 
 - Responsive layout when the window is resized.
 
 ## Next implementation batches
-1. **Output workflow:** persistent output folder, additional filename conflict policies, and PDF export hardening.
-2. **Scanner workflow:** investigate direct WIA DPI controls and custom profile storage without changing the known-good acquisition route.
-3. **Session and usability:** session management controls, further keyboard shortcuts, and layout/error-handling polish.
-4. **Advanced compatibility:** assess TWAIN and PDF import/export extensions separately before adopting dependencies.
+1. **Scanner workflow:** investigate direct WIA DPI controls and custom profile storage without changing the known-good acquisition route.
+2. **Advanced compatibility:** evaluate PDF import and TWAIN separately, checking license, binary size, x86 build support, and Windows 7 runtime requirements before adoption.
+3. **Session and usability:** session management controls, more filename-conflict policies, and layout/error-handling polish.
 
 Each batch should be implemented as a coherent change and built by GitHub Actions. The user should not need to test every small control change; hands-on testing is reserved for meaningful integrated milestones and hardware-dependent behavior.
 

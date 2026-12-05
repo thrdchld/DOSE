@@ -34,11 +34,13 @@ Scan presets use the WIA acquisition intent and bias values to ask the scanner d
 - Zoom the preview with the mouse wheel, pan by right-dragging, and double-click to reset fit
 
 ### Export and session
-- Multi-page PDF export, fixed A4, portrait or landscape chosen automatically
+- Export selected pages, or all pages when none are selected, as one merged PDF or separate PDFs
+- Fixed A4 PDF pages, automatically using portrait or landscape orientation
 - Images fit proportionally inside A4 with centered placement; no stretching or automatic cropping
 - PDF image quality: High (90), Balanced (80), or Smaller file (65)
 - Export selected pages, or all pages when none are selected, as JPEG or PNG
-- Automatically avoid overwriting existing image files by adding a numbered suffix
+- Automatically avoid overwriting existing image/PDF files by adding a numbered suffix
+- Remember the last export folder
 - Automatically save and restore the last workspace between launches
 
 Keyboard shortcuts:
@@ -51,16 +53,15 @@ Keyboard shortcuts:
 - Page Up / Page Down: Previous / next page
 - Home / End: First / last page
 
-Session data, scan preferences, and persisted page copies are stored locally in the user's Local AppData folder under ScanAndPdfArranger. Imported or edited page images are copied there so the saved workspace does not depend on temporary scan/edit files remaining available. Large workspaces therefore consume local disk space.
+Session data, scan preferences, output-folder preference, and persisted page copies are stored locally in the user's Local AppData folder under ScanAndPdfArranger. Imported or edited page images are copied there so the saved workspace does not depend on temporary scan/edit files remaining available. Large workspaces therefore consume local disk space.
 
 OCR and searchable text are intentionally excluded.
 
 ## Planned, not implemented
 - Direct DPI controls and reusable custom scanner profiles beyond the built-in WIA intent presets
 - TWAIN as an additional scanner backend
-- Import existing PDF documents and export selected pages as separate PDFs; this requires a PDF parsing/rendering dependency to be evaluated for x86 and Windows 7 compatibility
-- Persistent output-folder preference and additional filename-conflict policies
-- More session management controls and usability polish
+- Import existing PDF documents; this requires a PDF parsing/rendering dependency to be evaluated for x86 and Windows 7 compatibility
+- More filename-conflict policies and session management controls
 
 ## Development principles
 - Keep the application native, small, and offline-capable.
