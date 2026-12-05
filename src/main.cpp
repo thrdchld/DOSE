@@ -178,6 +178,14 @@ int CropHandleAt(int x,int y){
  if(abs(y-cropRect.bottom)<=t&&x>=cropRect.left&&x<=cropRect.right)return CROP_BOTTOM;
  return CROP_NONE;
 }
+LPCWSTR CropCursorName(int hit){
+ if(hit==CROP_MOVE)return IDC_SIZEALL;
+ if((hit&CROP_LEFT||hit&CROP_RIGHT)&&(hit&CROP_TOP||hit&CROP_BOTTOM))
+  return ((hit&CROP_LEFT)==(hit&CROP_TOP))?IDC_SIZENWSE:IDC_SIZENESW;
+ if(hit&(CROP_LEFT|CROP_RIGHT))return IDC_SIZEWE;
+ if(hit&(CROP_TOP|CROP_BOTTOM))return IDC_SIZENS;
+ return IDC_ARROW;
+}
 void BeginCrop(){
  if(selected<0){MessageBoxW(wnd,L"Select a page first.",L"Crop",MB_OK|MB_ICONINFORMATION);return;}
  if(cropMode){
@@ -217,7 +225,7 @@ LRESULT CALLBACK PreviewProc(HWND h,UINT m,WPARAM w,LPARAM l){
    if(cropDragHandle&CROP_TOP)cropRect.top=(std::max)(minY,(std::min)((LONG)y,cropRect.bottom-12));
    if(cropDragHandle&CROP_BOTTOM)cropRect.bottom=(std::min)(maxY,(std::max)((LONG)y,cropRect.top+12));
    InvalidateRect(h,nullptr,FALSE);
-  }else SetCursor(LoadCursor(nullptr,CropHandleAt(x,y)?IDC_SIZEALL:IDC_ARROW));
+  }else SetCursor(LoadCursorW(nullptr,CropCursorName(CropHandleAt(x,y))));
   return 0;
  }
  if(cropMode&&m==WM_LBUTTONUP&&draggingCrop){
