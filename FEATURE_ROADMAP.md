@@ -20,8 +20,8 @@ This roadmap follows the supplied `pdf_arranger_offline.html` as the primary UI 
 - Thumbnail page grid, native multi-select, Ctrl+A, batch delete, Clear All, and multi-page drag reorder.
 - Undo/redo for page operations and edits, up to 50 steps.
 - Background image/PDF import and background PDF/JPEG/PNG export workers.
-- Grouped native toolbar, resizable thumbnail workspace, and adjacent page preview panel.
-- Crop, rotate, preview zoom, pan, and fit reset.
+- Grouped native toolbar and resizable thumbnail workspace; removing the permanently visible preview and moving editing into a double-click page editor is the next UI task.
+- Crop, rotate, zoom, pan, and fit reset; direct-drag crop selection is implemented, editor-window workflow remains to be completed.
 - Merged multi-page A4 PDF export and separate-PDF export.
 - JPEG/PNG batch export.
 - Local workspace autosave and restore.
@@ -53,14 +53,14 @@ This roadmap follows the supplied `pdf_arranger_offline.html` as the primary UI 
 ### 2. Native UI redesign to match the supplied HTML (in progress)
 Treat `pdf_arranger_offline.html` as the visual and interaction specification:
 - **Implemented:** grouped native toolbar for import/scan, export, undo/redo, page edits, and cleanup.
-- **Implemented:** responsive ListView thumbnail grid with a separate preview panel; the layout resizes with the main window.
+- **Implemented:** responsive ListView thumbnail grid. **Remaining:** remove the permanent preview panel and open a dedicated editor on page double-click.
 - **Implemented:** native Ctrl/Shift multi-selection and batch movement of selected pages through drag-and-drop.
 - **Implemented:** visible blue insertion marker while dragging pages.
 - **Remaining:** validate drag-marquee selection and insertion behavior on Windows 7/10/11; refine only if runtime testing exposes issues.
 - Page cards should continue to show clear selection state, portrait/landscape proportions, and useful page labels.
 - Bottom status bar showing page count, selection count, and operation status.
 - Cleaner native dialogs for export options, output folder settings, and destructive-action confirmation, adapting only workflows that make sense for a desktop application.
-- Keep the main preview and crop workflow accessible without crowding the workspace.
+- Keep editing out of the main workspace; open the page editor only when a page is double-clicked.
 - Recreate the design using native Win32 controls/custom drawing; do not introduce WebView, Electron, browser runtime, or HTML rendering dependency.
 
 ### 3. Scanner settings (later, not a current priority)
