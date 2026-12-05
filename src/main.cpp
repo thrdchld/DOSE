@@ -180,7 +180,7 @@ void SelectOnly(int i){
  ListView_SetItemState(listView,i,LVIS_SELECTED|LVIS_FOCUSED,LVIS_SELECTED|LVIS_FOCUSED);
  if(preview)InvalidateRect(preview,nullptr,TRUE);Status();
 }
-void Select(int i){selected=(i>=0&&i<(int)pages.size())?i:-1;previewZoom=1.0f;previewPanX=previewPanY=0;if(selected>=0)ListView_SetItemState(listView,selected,LVIS_SELECTED|LVIS_FOCUSED,LVIS_SELECTED|LVIS_FOCUSED);InvalidateRect(preview,nullptr,TRUE);Status();}
+void Select(int i){selected=(i>=0&&i<(int)pages.size())?i:-1;previewZoom=1.0f;previewPanX=previewPanY=0;if(selected>=0)ListView_SetItemState(listView,selected,LVIS_SELECTED|LVIS_FOCUSED,LVIS_SELECTED|LVIS_FOCUSED);if(preview)InvalidateRect(preview,nullptr,TRUE);Status();}
 void Rebuild(int wanted){
  ListView_DeleteAllItems(listView);
  for(int i=0;i<(int)pages.size();++i){
@@ -519,7 +519,7 @@ LRESULT CALLBACK PreviewProc(HWND h,UINT m,WPARAM w,LPARAM l){
   if(GetCapture()==h)ReleaseCapture();draggingCrop=false;cropPending=false;cropCreatingSelection=false;cropDragHandle=CROP_NONE;cropHasSelection=false;
   SetWindowTextW(statusBar,L"Crop selection reset. Drag to create a new area.");InvalidateRect(h,nullptr,FALSE);return 0;
  }
- if(cropMode&&m==WM_KEYDOWN&&w==VK_RETURN){if(cropHasSelection){if(!ApplyCrop(cropRect))MessageBoxW(wnd,L"Crop failed or the selected area is too small.",L"Crop",MB_OK|MB_ICONWARNING);}return 0;}
+ if(cropMode&&m==WM_KEYDOWN&&w==VK_RETURN){if(cropHasSelection){if(!ApplyCrop(cropRect))MessageBoxW(editorWnd,L"Crop failed or the selected area is too small.",L"Crop",MB_OK|MB_ICONWARNING);}return 0;}
  if(cropMode&&m==WM_SETCURSOR){
   POINT p{};GetCursorPos(&p);ScreenToClient(h,&p);
   LPCWSTR cursor=IDC_CROSS;
@@ -877,7 +877,7 @@ LRESULT CALLBACK Proc(HWND h,UINT m,WPARAM w,LPARAM l){
     int focused=ListView_GetNextItem(listView,-1,LVNI_FOCUSED);
     if(focused>=0)selected=focused;
     else if(selected<0||selected>=(int)pages.size())selected=ListView_GetNextItem(listView,-1,LVNI_SELECTED);
-    InvalidateRect(preview,nullptr,TRUE);Status();
+    if(preview)InvalidateRect(preview,nullptr,TRUE);Status();
    }else if(((LPNMHDR)l)->code==NM_DBLCLK){
     NMITEMACTIVATE* item=(NMITEMACTIVATE*)l;if(item->iItem>=0&&item->iItem<(int)pages.size()){selected=item->iItem;OpenEditor();}
    }else if(((LPNMHDR)l)->code==LVN_BEGINDRAG){
