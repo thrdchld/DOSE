@@ -30,12 +30,15 @@ HWND wnd,listView,preview,statusBar;
 HIMAGELIST images;
 ULONG_PTR gdipToken;
 HFONT fontHandle;
-int selected=-1;
+int selected=-1;bool pageDragging=false;int pageDragSource=-1,pageDropTarget=-1;HIMAGELIST pageDragImage=nullptr;
 bool cropMode=false,draggingCrop=false; RECT cropRect{}; int cropDragHandle=0; WNDPROC oldPreviewProc=nullptr;
 enum { CROP_NONE=0,CROP_LEFT=1,CROP_RIGHT=2,CROP_TOP=4,CROP_BOTTOM=8,CROP_MOVE=16 };
 void DrawPreview(HWND h,HDC dc);
 std::wstring BaseName(const std::wstring& p){const wchar_t* n=PathFindFileNameW(p.c_str());return n?n:p;}
-void Status(){wchar_t b[100];swprintf_s(b,L"%u page(s)%s",(unsigned)pages.size(),selected>=0?L" | 1 selected":L"");SetWindowTextW(statusBar,b);}
+void Status(){
+ int count=0;for(int i=ListView_GetNextItem(listView,-1,LVNI_SELECTED);i>=0;i=ListView_GetNextItem(listView,i,LVNI_SELECTED))++count;
+ wchar_t b[128];swprintf_s(b,L"%u page(s) | %u selected",(unsigned)pages.size(),(unsigned)count);SetWindowTextW(statusBar,b);
+}
 void Select(int i){selected=(i>=0&&i<(int)pages.size())?i:-1;if(selected>=0)ListView_SetItemState(listView,selected,LVIS_SELECTED|LVIS_FOCUSED,LVIS_SELECTED|LVIS_FOCUSED);InvalidateRect(preview,nullptr,TRUE);Status();}
 void Rebuild(int wanted){
  ListView_DeleteAllItems(listView);ImageList_RemoveAll(images);
@@ -63,7 +66,15 @@ void Add(){
  if(!*p)paths.push_back(first);else while(*p){paths.push_back(first+L"\\"+p);p+=wcslen(p)+1;}
  AddFiles(paths);
 }
-void Remove(){if(selected<0)return;int n=selected;pages.erase(pages.begin()+selected);if(n>=(int)pages.size())n=(int)pages.size()-1;Rebuild(n);}
+std::vector<int> SelectedPageIndices(){
+ std::vector<int> ids;for(int i=ListView_GetNextItem(listView,-1,LVNI_SELECTED);i>=0;i=ListView_GetNextItem(listView,i,LVNI_SELECTED))ids.push_back(i);
+ if(ids.empty()&&selected>=0)ids.push_back(selected);return ids;
+}
+void Remove(){
+ std::vector<int> ids=SelectedPageIndices();if(ids.empty())return;
+ int first=ids.front();for(auto it=ids.rbegin();it!=ids.rend();++it)if(*it>=0&&*it<(int)pages.size())pages.erase(pages.begin()+*it);
+ if(first>=(int)pages.size())first=(int)pages.size()-1;Rebuild(first);
+}
 void Move(int d){if(selected<0)return;int n=selected+d;if(n<0||n>=(int)pages.size())return;std::swap(pages[selected],pages[n]);Rebuild(n);}
 
 bool EncodeJpeg(const std::wstring& path,std::vector<BYTE>& data,REAL& widthPt,REAL& heightPt,ULONG quality){
@@ -332,20 +343,62 @@ LRESULT CALLBACK Proc(HWND h,UINT m,WPARAM w,LPARAM l){
   wnd=h;fontHandle=CreateFontW(-16,0,0,0,FW_NORMAL,FALSE,FALSE,FALSE,DEFAULT_CHARSET,OUT_DEFAULT_PRECIS,CLIP_DEFAULT_PRECIS,CLEARTYPE_QUALITY,DEFAULT_PITCH,L"Segoe UI");
   DragAcceptFiles(h,TRUE);
   auto button=[&](int id,const wchar_t* t,int x,int width){HWND b=CreateWindowW(L"BUTTON",t,WS_CHILD|WS_VISIBLE|BS_PUSHBUTTON,x,12,width,32,h,(HMENU)(INT_PTR)id,nullptr,nullptr);SendMessageW(b,WM_SETFONT,(WPARAM)fontHandle,TRUE);};
-  button(ID_ADD,L"Add images",12,104);button(ID_REMOVE,L"Remove page",124,112);button(ID_UP,L"Move up",244,84);button(ID_DOWN,L"Move down",336,96);button(ID_EXPORT,L"Export PDF",440,100);button(ID_SCAN,L"Scan",548,76);button(ID_ROTATE_LEFT,L"Rotate left",632,96);button(ID_ROTATE_RIGHT,L"Rotate right",736,104);button(ID_CROP,L"Crop",848,72);
-  listView=CreateWindowW(WC_LISTVIEWW,L"",WS_CHILD|WS_VISIBLE|WS_BORDER|LVS_ICON|LVS_SINGLESEL|LVS_SHOWSELALWAYS,12,56,330,500,h,(HMENU)(INT_PTR)ID_LIST,nullptr,nullptr);
+  button(ID_ADD,L"Add images",12,104);button(ID_REMOVE,L"Remove selected",124,124);button(ID_UP,L"Move up",244,84);button(ID_DOWN,L"Move down",336,96);button(ID_EXPORT,L"Export PDF",440,100);button(ID_SCAN,L"Scan",548,76);button(ID_ROTATE_LEFT,L"Rotate left",632,96);button(ID_ROTATE_RIGHT,L"Rotate right",736,104);button(ID_CROP,L"Crop",848,72);
+  listView=CreateWindowW(WC_LISTVIEWW,L"",WS_CHILD|WS_VISIBLE|WS_BORDER|LVS_ICON|LVS_SHOWSELALWAYS,12,56,330,500,h,(HMENU)(INT_PTR)ID_LIST,nullptr,nullptr);
   ListView_SetExtendedListViewStyle(listView,LVS_EX_BORDERSELECT|LVS_EX_DOUBLEBUFFER);images=ImageList_Create(112,142,ILC_COLOR32|ILC_MASK,8,8);ListView_SetImageList(listView,images,LVSIL_NORMAL);
   preview=CreateWindowW(L"STATIC",L"",WS_CHILD|WS_VISIBLE|WS_BORDER|SS_NOTIFY,354,56,620,500,h,(HMENU)(INT_PTR)ID_PREVIEW,nullptr,nullptr);
   statusBar=CreateWindowW(L"STATIC",L"Ready",WS_CHILD|WS_VISIBLE|SS_LEFT,14,570,950,24,h,(HMENU)(INT_PTR)ID_STATUS,nullptr,nullptr);
   for(HWND c:{listView,preview,statusBar})SendMessageW(c,WM_SETFONT,(WPARAM)fontHandle,TRUE);oldPreviewProc=(WNDPROC)SetWindowLongPtrW(preview,GWLP_WNDPROC,(LONG_PTR)PreviewProc);Status();return 0;}
  case WM_SIZE:{int x=LOWORD(l),y=HIWORD(l);if(listView)MoveWindow(listView,12,56,330,y-100,TRUE);if(preview)MoveWindow(preview,354,56,x-366,y-100,TRUE);if(statusBar)MoveWindow(statusBar,14,y-34,x-28,24,TRUE);return 0;}
  case WM_COMMAND:switch(LOWORD(w)){case ID_ADD:Add();return 0;case ID_REMOVE:Remove();return 0;case ID_UP:Move(-1);return 0;case ID_DOWN:Move(1);return 0;case ID_EXPORT:ExportPdf();return 0;case ID_SCAN:ShowScanMenu();return 0;case ID_ROTATE_LEFT:RotatePage(false);return 0;case ID_ROTATE_RIGHT:RotatePage(true);return 0;case ID_CROP:BeginCrop();return 0;}break;
+ case WM_MOUSEMOVE:if(pageDragging){
+  POINT pt{};GetCursorPos(&pt);ScreenToClient(listView,&pt);
+  if(pageDragImage)ImageList_DragMove(pt.x,pt.y);
+  LVHITTESTINFO hit{};hit.pt=pt;int target=ListView_HitTest(listView,&hit);
+  if(target>=0)pageDropTarget=target;
+  else{RECT lr{};GetClientRect(listView,&lr);pageDropTarget=pt.y<0?0:(int)pages.size()-1;}
+  return 0;
+ }
+ case WM_LBUTTONUP:if(pageDragging){
+  if(pageDragImage){ImageList_DragLeave(listView);ImageList_EndDrag();ImageList_Destroy(pageDragImage);pageDragImage=nullptr;}
+  if(GetCapture()==h)ReleaseCapture();pageDragging=false;
+  int from=pageDragSource,to=pageDropTarget;pageDragSource=pageDropTarget=-1;
+  if(from>=0&&from<(int)pages.size()&&to>=0&&to<(int)pages.size()&&from!=to){
+   Page moving=pages[from];pages.erase(pages.begin()+from);if(from<to)--to;
+   to=(std::max)(0,(std::min)(to,(int)pages.size()));pages.insert(pages.begin()+to,moving);Rebuild(to);
+  }
+  return 0;
+ }
+ case WM_CAPTURECHANGED:if(pageDragging){
+  if(pageDragImage){ImageList_DragLeave(listView);ImageList_EndDrag();ImageList_Destroy(pageDragImage);pageDragImage=nullptr;}
+  pageDragging=false;pageDragSource=pageDropTarget=-1;
+ }break;
  case WM_DROPFILES:{
   HDROP drop=(HDROP)w;UINT count=DragQueryFileW(drop,0xFFFFFFFF,nullptr,0);std::vector<std::wstring> dropped;dropped.reserve(count);
   for(UINT i=0;i<count;++i){UINT length=DragQueryFileW(drop,i,nullptr,0);if(!length)continue;std::wstring path(length+1,L'\0');DragQueryFileW(drop,i,&path[0],length+1);path.resize(length);dropped.push_back(path);}
   DragFinish(drop);AddFiles(dropped);return 0;}
- case WM_NOTIFY:if(((LPNMHDR)l)->idFrom==ID_LIST&&((LPNMHDR)l)->code==LVN_ITEMCHANGED){selected=ListView_GetNextItem(listView,-1,LVNI_SELECTED);InvalidateRect(preview,nullptr,TRUE);Status();}break;
- case WM_DESTROY:DragAcceptFiles(h,FALSE);if(images)ImageList_Destroy(images);if(fontHandle)DeleteObject(fontHandle);PostQuitMessage(0);return 0;
+ case WM_NOTIFY:
+  if(((LPNMHDR)l)->idFrom==ID_LIST){
+   if(((LPNMHDR)l)->code==LVN_ITEMCHANGED){
+    int focused=ListView_GetNextItem(listView,-1,LVNI_FOCUSED);
+    if(focused>=0)selected=focused;
+    else if(selected<0||selected>=(int)pages.size())selected=ListView_GetNextItem(listView,-1,LVNI_SELECTED);
+    InvalidateRect(preview,nullptr,TRUE);Status();
+   }else if(((LPNMHDR)l)->code==LVN_BEGINDRAG){
+    NMLISTVIEW* info=(NMLISTVIEW*)l;
+    if(info->iItem>=0){
+     pageDragging=true;pageDragSource=info->iItem;pageDropTarget=info->iItem;selected=info->iItem;
+     POINT pt=info->ptAction;pageDragImage=ListView_CreateDragImage(listView,info->iItem,&pt);
+     if(pageDragImage){ImageList_BeginDrag(pageDragImage,0,0,0);ImageList_DragEnter(listView,pt.x,pt.y);}
+     SetCapture(h);
+    }
+   }else if(((LPNMHDR)l)->code==LVN_KEYDOWN){
+    NMLVKEYDOWN* key=(NMLVKEYDOWN*)l;
+    if(key->wVKey==VK_DELETE){Remove();return 0;}
+    if(key->wVKey=='A'&&(GetKeyState(VK_CONTROL)&0x8000)){ListView_SetItemState(listView,-1,LVIS_SELECTED,LVIS_SELECTED);return 0;}
+   }
+  }break;
+ case WM_DESTROY:DragAcceptFiles(h,FALSE);if(pageDragImage){ImageList_EndDrag();ImageList_Destroy(pageDragImage);}if(images)ImageList_Destroy(images);if(fontHandle)DeleteObject(fontHandle);PostQuitMessage(0);return 0;
  }return DefWindowProcW(h,m,w,l);
 }
 }
