@@ -33,7 +33,7 @@ struct Page { std::wstring path,name,thumbnailPath; int thumbnailIndex=-1; ULONG
 std::vector<Page> pages;std::vector<std::vector<Page>> undoHistory,redoHistory;LONG scanIntent=0,scanBias=131072;std::wstring outputFolder;
 HWND wnd,listView,preview,statusBar,editorWnd=nullptr;
 WNDPROC oldListProc=nullptr;
-HWND toolbarSeparators[3]{};
+HWND toolbarSeparators[4]{};
 HIMAGELIST images;
 ULONG_PTR gdipToken;
 HFONT fontHandle;
@@ -51,11 +51,11 @@ enum { CROP_NONE=0,CROP_LEFT=1,CROP_RIGHT=2,CROP_TOP=4,CROP_BOTTOM=8,CROP_MOVE=1
 LRESULT CALLBACK ListViewProc(HWND h,UINT m,WPARAM w,LPARAM l);
 void DrawPreview(HWND h,HDC dc);
 void LayoutMain(int width,int height){
- const int ids[]={ID_ADD,ID_SCAN,ID_EXPORT,ID_SAVE_IMAGES,ID_UNDO,ID_REDO,ID_UP,ID_DOWN,ID_REMOVE,ID_CLEAR};
- const int widths[]={82,68,88,98,64,64,78,78,86,82};
+ const int ids[]={ID_ADD,ID_SCAN,ID_EXPORT,ID_SAVE_IMAGES,ID_UNDO,ID_REDO,ID_ROTATE_LEFT,ID_ROTATE_RIGHT,ID_CROP,ID_UP,ID_DOWN,ID_REMOVE,ID_CLEAR};
+ const int widths[]={62,52,70,80,48,48,72,72,52,58,58,60,68};
  int x=12;int separator=0;
- for(int i=0;i<10;++i){HWND control=GetDlgItem(wnd,ids[i]);if(control)MoveWindow(control,x,8,widths[i],40,TRUE);x+=widths[i]+2;
-  if(i==1||i==3||i==5){if(toolbarSeparators[separator])MoveWindow(toolbarSeparators[separator],x+3,12,2,30,TRUE);x+=18;++separator;}}
+ for(int i=0;i<13;++i){HWND control=GetDlgItem(wnd,ids[i]);if(control)MoveWindow(control,x,8,widths[i],40,TRUE);x+=widths[i]+2;
+  if(i==1||i==3||i==5||i==8){if(toolbarSeparators[separator])MoveWindow(toolbarSeparators[separator],x+3,12,2,30,TRUE);x+=18;++separator;}}
  const int top=58,bottom=36;
  if(listView)MoveWindow(listView,12,top,(std::max)(300,width-24),(std::max)(120,height-top-bottom),TRUE);
  if(statusBar)MoveWindow(statusBar,14,height-28,width-28,20,TRUE);
@@ -347,7 +347,9 @@ bool WritePdf(const std::wstring& filename,ULONG quality,const std::vector<Page>
 bool RotateSelected(bool clockwise){
  if(selected<0||selected>=(int)pages.size())return false;
  Bitmap source(pages[selected].path.c_str());if(source.GetLastStatus()!=Ok)return false;
+ UINT beforeWidth=source.GetWidth(),beforeHeight=source.GetHeight();
  source.RotateFlip(clockwise?Rotate90FlipNone:Rotate270FlipNone);
+ if(source.GetWidth()!=beforeHeight||source.GetHeight()!=beforeWidth)return false;
  wchar_t dir[MAX_PATH]={},name[MAX_PATH]={};GetTempPathW(MAX_PATH,dir);GetTempFileNameW(dir,L"SPA",0,name);
  std::wstring output=name;DeleteFileW(name);output+=L".jpg";
  UINT count=0,size=0;GetImageEncodersSize(&count,&size);if(!size)return false;
@@ -446,14 +448,11 @@ bool ApplyCrop(RECT r){
  PushUndo();pages[selected].path=output;cropMode=false;draggingCrop=false;SetWindowTextW(GetDlgItem(editorWnd,ID_CROP),L"Crop");Rebuild(selected);return true;
 }
 int CropHandleAt(int x,int y){
- const int t=12;int h=0;
- if(abs(x-cropRect.left)<=t)h|=CROP_LEFT;else if(abs(x-cropRect.right)<=t)h|=CROP_RIGHT;
- if(abs(y-cropRect.top)<=t)h|=CROP_TOP;else if(abs(y-cropRect.bottom)<=t)h|=CROP_BOTTOM;
- if((h&CROP_LEFT||h&CROP_RIGHT)&&(h&CROP_TOP||h&CROP_BOTTOM))return h;
- if(abs(x-cropRect.left)<=t&&y>=cropRect.top&&y<=cropRect.bottom)return CROP_LEFT;
- if(abs(x-cropRect.right)<=t&&y>=cropRect.top&&y<=cropRect.bottom)return CROP_RIGHT;
- if(abs(y-cropRect.top)<=t&&x>=cropRect.left&&x<=cropRect.right)return CROP_TOP;
- if(abs(y-cropRect.bottom)<=t&&x>=cropRect.left&&x<=cropRect.right)return CROP_BOTTOM;
+ const int t=12;
+ if(abs(x-cropRect.left)<=t&&abs(y-cropRect.top)<=t)return CROP_LEFT|CROP_TOP;
+ if(abs(x-cropRect.right)<=t&&abs(y-cropRect.top)<=t)return CROP_RIGHT|CROP_TOP;
+ if(abs(x-cropRect.left)<=t&&abs(y-cropRect.bottom)<=t)return CROP_LEFT|CROP_BOTTOM;
+ if(abs(x-cropRect.right)<=t&&abs(y-cropRect.bottom)<=t)return CROP_RIGHT|CROP_BOTTOM;
  if(x>cropRect.left+t&&x<cropRect.right-t&&y>cropRect.top+t&&y<cropRect.bottom-t)return CROP_MOVE;
  return CROP_NONE;
 }
@@ -758,34 +757,35 @@ void DrawPreview(HWND h,HDC dc){
   g.FillRectangle(&shade,(REAL)cropRect.right,(REAL)cropRect.top,ox+w-(REAL)cropRect.right,(REAL)(cropRect.bottom-cropRect.top));
   Pen border(Color(255,20,100,220),2.0f);g.DrawRectangle(&border,(REAL)cropRect.left,(REAL)cropRect.top,(REAL)(cropRect.right-cropRect.left),(REAL)(cropRect.bottom-cropRect.top));
   SolidBrush handle(Color(255,255,255,255));Pen hp(Color(255,20,100,220),1.5f);
-  REAL cx[3]={(REAL)cropRect.left,(REAL)(cropRect.left+cropRect.right)/2,(REAL)cropRect.right};
-  REAL cy[3]={(REAL)cropRect.top,(REAL)(cropRect.top+cropRect.bottom)/2,(REAL)cropRect.bottom};
-  for(int yi=0;yi<3;++yi)for(int xi=0;xi<3;++xi){if((xi==1&&yi==1))continue;REAL x=cx[xi],y=cy[yi];g.FillRectangle(&handle,x-5.0f,y-5.0f,10.0f,10.0f);g.DrawRectangle(&hp,x-5.0f,y-5.0f,10.0f,10.0f);}
+  const REAL hx[4]={(REAL)cropRect.left,(REAL)cropRect.right,(REAL)cropRect.left,(REAL)cropRect.right};
+  const REAL hy[4]={(REAL)cropRect.top,(REAL)cropRect.top,(REAL)cropRect.bottom,(REAL)cropRect.bottom};
+  for(int i=0;i<4;++i){g.FillRectangle(&handle,hx[i]-6.0f,hy[i]-6.0f,12.0f,12.0f);g.DrawRectangle(&hp,hx[i]-6.0f,hy[i]-6.0f,12.0f,12.0f);}
   g.Restore(state);
  }
 }
 void LayoutEditor(int width,int height){
- const int ids[]={ID_ROTATE_LEFT,ID_ROTATE_RIGHT,ID_CROP,ID_CROP_RESET};const int widths[]={104,104,96,104};int x=12;
- for(int i=0;i<4;++i){HWND c=GetDlgItem(editorWnd,ids[i]);if(c)MoveWindow(c,x,8,widths[i],36,TRUE);x+=widths[i]+6;}
+ const int ids[]={ID_CROP,ID_CROP_RESET};const int widths[]={104,112};int x=12;
+ for(int i=0;i<2;++i){HWND c=GetDlgItem(editorWnd,ids[i]);if(c)MoveWindow(c,x,8,widths[i],36,TRUE);x+=widths[i]+6;}
  if(preview)MoveWindow(preview,12,54,(std::max)(300,width-24),(std::max)(180,height-66),TRUE);
 }
-void OpenEditor(){
+void OpenEditor(bool startCrop=false){
  if(selected<0||selected>=(int)pages.size())return;
- if(editorWnd){ShowWindow(editorWnd,SW_RESTORE);SetForegroundWindow(editorWnd);if(preview)InvalidateRect(preview,nullptr,TRUE);return;}
+ if(editorWnd){ShowWindow(editorWnd,SW_RESTORE);SetForegroundWindow(editorWnd);if(preview)InvalidateRect(preview,nullptr,TRUE);if(startCrop)BeginCrop();return;}
  previewZoom=1.0f;previewPanX=previewPanY=0;cropMode=false;cropHasSelection=false;draggingCrop=false;cropPending=false;
  editorWnd=CreateWindowExW(WS_EX_TOOLWINDOW,L"DOSEEditorWindow",L"DOSE - Page Editor",WS_OVERLAPPEDWINDOW|WS_CLIPCHILDREN|WS_VISIBLE,CW_USEDEFAULT,CW_USEDEFAULT,1000,760,wnd,nullptr,GetModuleHandleW(nullptr),nullptr);
+ if(editorWnd&&startCrop)BeginCrop();
 }
 LRESULT CALLBACK EditorProc(HWND h,UINT m,WPARAM w,LPARAM l){
  switch(m){
  case WM_CREATE:{
   editorWnd=h;auto button=[&](int id,const wchar_t* label){HWND b=CreateWindowW(L"BUTTON",label,WS_CHILD|WS_VISIBLE|BS_PUSHBUTTON,0,0,10,10,h,(HMENU)(INT_PTR)id,nullptr,nullptr);SendMessageW(b,WM_SETFONT,(WPARAM)fontHandle,TRUE);};
-  button(ID_ROTATE_LEFT,L"Rotate Left");button(ID_ROTATE_RIGHT,L"Rotate Right");button(ID_CROP,L"Crop");button(ID_CROP_RESET,L"Reset Crop");
+  button(ID_CROP,L"Apply Crop");button(ID_CROP_RESET,L"Reset Crop");
   preview=CreateWindowW(L"STATIC",L"",WS_CHILD|WS_VISIBLE|WS_BORDER|SS_NOTIFY,12,54,950,650,h,(HMENU)(INT_PTR)ID_PREVIEW,nullptr,nullptr);
   SendMessageW(preview,WM_SETFONT,(WPARAM)fontHandle,TRUE);oldPreviewProc=(WNDPROC)SetWindowLongPtrW(preview,GWLP_WNDPROC,(LONG_PTR)PreviewProc);
   RECT rc{};GetClientRect(h,&rc);LayoutEditor(rc.right,rc.bottom);return 0;}
  case WM_SIZE:LayoutEditor(LOWORD(l),HIWORD(l));return 0;
  case WM_COMMAND:switch(LOWORD(w)){
-  case ID_ROTATE_LEFT:RotatePage(false);return 0;case ID_ROTATE_RIGHT:RotatePage(true);return 0;case ID_CROP:BeginCrop();return 0;
+  case ID_CROP:BeginCrop();return 0;
   case ID_CROP_RESET:if(cropMode){if(GetCapture()==preview)ReleaseCapture();cropHasSelection=false;cropPending=false;draggingCrop=false;cropCreatingSelection=false;cropRect={};SetWindowTextW(statusBar,L"Crop selection reset. Drag to create a new area.");InvalidateRect(preview,nullptr,FALSE);}return 0;
  }break;
  case WM_CLOSE:DestroyWindow(h);return 0;
@@ -805,8 +805,9 @@ LRESULT CALLBACK Proc(HWND h,UINT m,WPARAM w,LPARAM l){
   DragAcceptFiles(h,TRUE);
   auto button=[&](int id,const wchar_t* t){HWND b=CreateWindowW(L"BUTTON",t,WS_CHILD|WS_VISIBLE|BS_PUSHBUTTON,0,0,10,10,h,(HMENU)(INT_PTR)id,nullptr,nullptr);SendMessageW(b,WM_SETFONT,(WPARAM)fontHandle,TRUE);};
   button(ID_ADD,L"Import");button(ID_SCAN,L"Scan");button(ID_EXPORT,L"Save PDF");button(ID_SAVE_IMAGES,L"Save Images");
-  button(ID_UNDO,L"Undo");button(ID_REDO,L"Redo");button(ID_UP,L"Move Up");button(ID_DOWN,L"Move Down");button(ID_REMOVE,L"Remove");button(ID_CLEAR,L"Clear All");
-  for(int i=0;i<3;++i)toolbarSeparators[i]=CreateWindowW(L"STATIC",L"",WS_CHILD|WS_VISIBLE|SS_ETCHEDVERT,0,0,2,30,h,nullptr,nullptr,nullptr);
+  button(ID_UNDO,L"Undo");button(ID_REDO,L"Redo");button(ID_ROTATE_LEFT,L"Rotate Left");button(ID_ROTATE_RIGHT,L"Rotate Right");button(ID_CROP,L"Crop");
+  button(ID_UP,L"Move Up");button(ID_DOWN,L"Move Down");button(ID_REMOVE,L"Remove");button(ID_CLEAR,L"Clear All");
+  for(int i=0;i<4;++i)toolbarSeparators[i]=CreateWindowW(L"STATIC",L"",WS_CHILD|WS_VISIBLE|SS_ETCHEDVERT,0,0,2,30,h,nullptr,nullptr,nullptr);
   listView=CreateWindowW(WC_LISTVIEWW,L"",WS_CHILD|WS_VISIBLE|WS_BORDER|LVS_ICON|LVS_SHOWSELALWAYS|LVS_AUTOARRANGE|LVS_ALIGNTOP,12,62,650,500,h,(HMENU)(INT_PTR)ID_LIST,nullptr,nullptr);
   ListView_SetExtendedListViewStyle(listView,LVS_EX_BORDERSELECT|LVS_EX_DOUBLEBUFFER);
   ListView_SetBkColor(listView,RGB(245,247,250));ListView_SetTextBkColor(listView,RGB(245,247,250));ListView_SetTextColor(listView,RGB(45,55,72));
@@ -816,7 +817,7 @@ LRESULT CALLBACK Proc(HWND h,UINT m,WPARAM w,LPARAM l){
   for(HWND c:{listView,statusBar})SendMessageW(c,WM_SETFONT,(WPARAM)fontHandle,TRUE);RECT client{};GetClientRect(h,&client);LayoutMain(client.right,client.bottom);LoadScanProfile();LoadOutputFolder();if(!LoadSession())Status();return 0;}
  case WM_SIZE:{LayoutMain(LOWORD(l),HIWORD(l));return 0;}
  case WM_GETMINMAXINFO:{MINMAXINFO* info=(MINMAXINFO*)l;info->ptMinTrackSize.x=820;info->ptMinTrackSize.y=520;return 0;}
- case WM_COMMAND:switch(LOWORD(w)){case ID_UNDO:Undo();return 0;case ID_REDO:Redo();return 0;case ID_SAVE_IMAGES:ExportImages();return 0;case ID_CLEAR:ClearAll();return 0;case ID_ADD:Add();return 0;case ID_REMOVE:Remove();return 0;case ID_UP:Move(-1);return 0;case ID_DOWN:Move(1);return 0;case ID_EXPORT:ExportPdf();return 0;case ID_SCAN:ShowScanMenu();return 0;}break;
+ case WM_COMMAND:switch(LOWORD(w)){case ID_UNDO:Undo();return 0;case ID_REDO:Redo();return 0;case ID_SAVE_IMAGES:ExportImages();return 0;case ID_CLEAR:ClearAll();return 0;case ID_ADD:Add();return 0;case ID_REMOVE:Remove();return 0;case ID_UP:Move(-1);return 0;case ID_DOWN:Move(1);return 0;case ID_EXPORT:ExportPdf();return 0;case ID_SCAN:ShowScanMenu();return 0;case ID_ROTATE_LEFT:RotatePage(false);return 0;case ID_ROTATE_RIGHT:RotatePage(true);return 0;case ID_CROP:OpenEditor(true);return 0;}break;
  case WM_MOUSEMOVE:if(pageDragging){
   POINT pt{};GetCursorPos(&pt);ScreenToClient(listView,&pt);
   if(pageDragImage)ImageList_DragMove(pt.x,pt.y);
