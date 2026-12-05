@@ -211,10 +211,10 @@ LRESULT CALLBACK PreviewProc(HWND h,UINT m,WPARAM w,LPARAM l){
   if(draggingCrop){
    RECT rc{};REAL ox=0,oy=0,dw=0,dh=0,scale=0;PreviewImageBounds(rc,ox,oy,dw,dh,scale);
    LONG minX=(LONG)ox,minY=(LONG)oy,maxX=(LONG)(ox+dw),maxY=(LONG)(oy+dh);
-   if(cropDragHandle&CROP_LEFT)cropRect.left=(std::max)(minX,(std::min)(x,cropRect.right-12));
-   if(cropDragHandle&CROP_RIGHT)cropRect.right=(std::min)(maxX,(std::max)(x,cropRect.left+12));
-   if(cropDragHandle&CROP_TOP)cropRect.top=(std::max)(minY,(std::min)(y,cropRect.bottom-12));
-   if(cropDragHandle&CROP_BOTTOM)cropRect.bottom=(std::min)(maxY,(std::max)(y,cropRect.top+12));
+   if(cropDragHandle&CROP_LEFT)cropRect.left=(std::max)(minX,(std::min)((LONG)x,cropRect.right-12));
+   if(cropDragHandle&CROP_RIGHT)cropRect.right=(std::min)(maxX,(std::max)((LONG)x,cropRect.left+12));
+   if(cropDragHandle&CROP_TOP)cropRect.top=(std::max)(minY,(std::min)((LONG)y,cropRect.bottom-12));
+   if(cropDragHandle&CROP_BOTTOM)cropRect.bottom=(std::min)(maxY,(std::max)((LONG)y,cropRect.top+12));
    InvalidateRect(h,nullptr,FALSE);
   }else SetCursor(LoadCursor(nullptr,CropHandleAt(x,y)?IDC_SIZEALL:IDC_ARROW));
   return 0;
