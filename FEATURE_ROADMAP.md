@@ -35,6 +35,8 @@ This roadmap follows the supplied `pdf_arranger_offline.html` as the primary UI 
 ## Next implementation batches
 
 ### 1. Performance and responsiveness (first priority)
+
+**In progress:** PR #2 adds per-page thumbnail caching. Cached thumbnails are reused across workspace rebuilds and checked against the source path, file size, and last-write timestamp. A changed source gets a refreshed thumbnail; undo/redo snapshots retain their own image-list entries when a page is replaced. This reduces repeated full-resolution image decoding during reorder and other rebuild operations. It is not yet a measured end-to-end speedup; further profiling and UI-thread work remain.
 - Profile import, thumbnail generation, selection, reorder, crop, preview, autosave, scan, and export with realistic image sizes and page counts.
 - Cache thumbnails and reuse them when the underlying page image has not changed.
 - Avoid rebuilding all thumbnails for selection-only changes or simple page reordering.

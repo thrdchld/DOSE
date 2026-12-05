@@ -26,7 +26,7 @@ using namespace Gdiplus;
 #pragma comment(lib,"ole32.lib")
 namespace {
 enum { ID_ADD=1001, ID_REMOVE, ID_UP, ID_DOWN, ID_LIST=1100, ID_PREVIEW, ID_STATUS, ID_EXPORT, ID_SCAN, ID_ROTATE_LEFT, ID_ROTATE_RIGHT, ID_CROP, ID_SCAN_COLOR=1201, ID_SCAN_GRAY, ID_SCAN_TEXT, ID_SCAN_DEFAULT, ID_UNDO, ID_REDO, ID_SAVE_IMAGES, ID_CLEAR };
-struct Page { std::wstring path,name; };
+struct Page { std::wstring path,name,thumbnailPath; int thumbnailIndex=-1; ULONGLONG thumbnailSize=0; FILETIME thumbnailWriteTime{}; };
 std::vector<Page> pages;std::vector<std::vector<Page>> undoHistory,redoHistory;LONG scanIntent=0,scanBias=131072;std::wstring outputFolder;
 HWND wnd,listView,preview,statusBar;
 HIMAGELIST images;
@@ -95,7 +95,15 @@ bool SaveSession(){
  if(!CloseHandle(h))ok=false;
  if(!ok){DeleteFileW(temp.c_str());return false;}
  if(!MoveFileExW(temp.c_str(),manifest.c_str(),MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH)){DeleteFileW(temp.c_str());return false;}
- for(size_t i=0;i<pages.size();++i)pages[i].path=stored[i];
+ for(size_t i=0;i<pages.size();++i){
+  pages[i].path=stored[i];
+  pages[i].thumbnailPath=stored[i];
+  WIN32_FILE_ATTRIBUTE_DATA stamp{};
+  if(GetFileAttributesExW(pages[i].path.c_str(),GetFileExInfoStandard,&stamp)){
+   pages[i].thumbnailSize=((ULONGLONG)stamp.nFileSizeHigh<<32)|stamp.nFileSizeLow;
+   pages[i].thumbnailWriteTime=stamp.ftLastWriteTime;
+  }
+ }
  return true;
 }
 void SaveScanProfile(){
@@ -150,13 +158,32 @@ void SelectOnly(int i){
 }
 void Select(int i){selected=(i>=0&&i<(int)pages.size())?i:-1;previewZoom=1.0f;previewPanX=previewPanY=0;if(selected>=0)ListView_SetItemState(listView,selected,LVIS_SELECTED|LVIS_FOCUSED,LVIS_SELECTED|LVIS_FOCUSED);InvalidateRect(preview,nullptr,TRUE);Status();}
 void Rebuild(int wanted){
- ListView_DeleteAllItems(listView);ImageList_RemoveAll(images);
+ ListView_DeleteAllItems(listView);
  for(int i=0;i<(int)pages.size();++i){
-  Bitmap src(pages[i].path.c_str());if(src.GetLastStatus()!=Ok)continue;
-  Bitmap thumb(112,142,PixelFormat32bppARGB);Graphics g(&thumb);g.Clear(Color(255,248,248,248));g.SetInterpolationMode(InterpolationModeHighQualityBicubic);
-  REAL s=(std::min)((REAL)104/src.GetWidth(),(REAL)134/src.GetHeight()),w=src.GetWidth()*s,h=src.GetHeight()*s;
-  g.DrawImage(&src,(112-w)/2,(142-h)/2,w,h);HBITMAP hb=nullptr;thumb.GetHBITMAP(Color(255,248,248,248),&hb);int ix=ImageList_Add(images,hb,nullptr);DeleteObject(hb);
-  LVITEMW it{};it.mask=LVIF_TEXT|LVIF_IMAGE;it.iItem=i;it.iImage=ix;it.pszText=const_cast<LPWSTR>(pages[i].name.c_str());ListView_InsertItem(listView,&it);
+  Page& page=pages[i];
+  WIN32_FILE_ATTRIBUTE_DATA stamp{};
+  if(!GetFileAttributesExW(page.path.c_str(),GetFileExInfoStandard,&stamp))continue;
+  ULONGLONG fileSize=((ULONGLONG)stamp.nFileSizeHigh<<32)|stamp.nFileSizeLow;
+  bool sameThumbnailSource=page.thumbnailIndex>=0&&_wcsicmp(page.thumbnailPath.c_str(),page.path.c_str())==0;
+  bool thumbnailCurrent=sameThumbnailSource&&page.thumbnailSize==fileSize&&
+   CompareFileTime(&page.thumbnailWriteTime,&stamp.ftLastWriteTime)==0;
+  int ix=page.thumbnailIndex;
+  if(!thumbnailCurrent){
+   Bitmap src(page.path.c_str());if(src.GetLastStatus()!=Ok)continue;
+   Bitmap thumb(112,142,PixelFormat32bppARGB);Graphics g(&thumb);g.Clear(Color(255,248,248,248));g.SetInterpolationMode(InterpolationModeHighQualityBicubic);
+   REAL scale=(std::min)((REAL)104/src.GetWidth(),(REAL)134/src.GetHeight());
+   REAL w=src.GetWidth()*scale,h=src.GetHeight()*scale;
+   g.DrawImage(&src,(112-w)/2,(142-h)/2,w,h);
+   HBITMAP hb=nullptr;
+   if(thumb.GetHBITMAP(Color(255,248,248,248),&hb)!=Ok||!hb)continue;
+   if(sameThumbnailSource){
+   if(!ImageList_Replace(images,ix,hb,nullptr))ix=ImageList_Add(images,hb,nullptr);
+  }else ix=ImageList_Add(images,hb,nullptr);
+  DeleteObject(hb);
+   if(ix<0)continue;
+   page.thumbnailIndex=ix;page.thumbnailPath=page.path;page.thumbnailSize=fileSize;page.thumbnailWriteTime=stamp.ftLastWriteTime;
+  }
+  LVITEMW it{};it.mask=LVIF_TEXT|LVIF_IMAGE;it.iItem=i;it.iImage=ix;it.pszText=const_cast<LPWSTR>(page.name.c_str());ListView_InsertItem(listView,&it);
  }
  Select(wanted);if(!SaveSession())SetWindowTextW(statusBar,L"Session autosave failed. Source files remain unchanged.");
 }
