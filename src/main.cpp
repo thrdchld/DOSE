@@ -436,6 +436,7 @@ void PreviewImageBounds(RECT& rc,REAL& ox,REAL& oy,REAL& dw,REAL& dh,REAL& scale
 void SyncCropControlsFromRect(){if(!editorWnd||!preview||!cropHasSelection)return;RECT rc{};REAL ox=0,oy=0,dw=0,dh=0,scale=0;PreviewImageBounds(rc,ox,oy,dw,dh,scale);if(dw<=0||dh<=0)return;double v[4]={100.0*((double)cropRect.left-ox)/dw,100.0*(ox+dw-(double)cropRect.right)/dw,100.0*((double)cropRect.top-oy)/dh,100.0*(oy+dh-(double)cropRect.bottom)/dh};const int ids[]={ID_CROP_LEFT,ID_CROP_RIGHT,ID_CROP_TOP,ID_CROP_BOTTOM};cropSyncingControls=true;for(int i=0;i<4;++i){wchar_t t[24];swprintf_s(t,L"%.2f",v[i]);SetWindowTextW(GetDlgItem(editorWnd,ids[i]),t);}cropSyncingControls=false;}
 void SyncCropRectFromControls(){if(cropSyncingControls||!cropMode||!preview)return;const int ids[]={ID_CROP_LEFT,ID_CROP_RIGHT,ID_CROP_TOP,ID_CROP_BOTTOM};double v[4]{};for(int i=0;i<4;++i){wchar_t t[32]{};GetWindowTextW(GetDlgItem(editorWnd,ids[i]),t,32);wchar_t* e=nullptr;v[i]=wcstod(t,&e);if(e==t||!_finite(v[i]))v[i]=0;v[i]=(std::max)(0.0,(std::min)(99.0,v[i]));}if(v[0]+v[1]>=99)v[1]=98-v[0];if(v[2]+v[3]>=99)v[3]=98-v[2];RECT rc{};REAL ox=0,oy=0,dw=0,dh=0,scale=0;PreviewImageBounds(rc,ox,oy,dw,dh,scale);if(dw<=0||dh<=0)return;cropRect.left=(LONG)(ox+dw*v[0]/100);cropRect.right=(LONG)(ox+dw*(1-v[1]/100));cropRect.top=(LONG)(oy+dh*v[2]/100);cropRect.bottom=(LONG)(oy+dh*(1-v[3]/100));cropHasSelection=(cropRect.right-cropRect.left>=8&&cropRect.bottom-cropRect.top>=8);InvalidateRect(preview,nullptr,FALSE);}
 bool ApplyCrop(RECT r){if(selected<0||selected>=(int)pages.size())return false;RECT rc{};REAL ox=0,oy=0,dw=0,dh=0,scale=0;PreviewImageBounds(rc,ox,oy,dw,dh,scale);if(scale<=0)return false;double l=(r.left-ox)/dw,t=(r.top-oy)/dh,rr=(r.right-ox)/dw,bb=(r.bottom-oy)/dh;l=(std::max)(0.0,(std::min)(1.0,l));t=(std::max)(0.0,(std::min)(1.0,t));rr=(std::max)(0.0,(std::min)(1.0,rr));bb=(std::max)(0.0,(std::min)(1.0,bb));if(rr-l<.01||bb-t<.01)return false;std::vector<int> targets;if(IsDlgButtonChecked(editorWnd,ID_CROP_ALL)==BST_CHECKED)for(int i=ListView_GetNextItem(listView,-1,LVNI_SELECTED);i>=0;i=ListView_GetNextItem(listView,i,LVNI_SELECTED))if(i<(int)pages.size())targets.push_back(i);if(targets.empty())targets.push_back(selected);std::vector<std::pair<int,std::wstring>> outputs;for(int index:targets){Bitmap src(pages[index].path.c_str());if(src.GetLastStatus()!=Ok)goto crop_fail;UINT sw=src.GetWidth(),sh=src.GetHeight(),x1=(UINT)(l*sw),y1=(UINT)(t*sh),x2=(UINT)(rr*sw),y2=(UINT)(bb*sh);x1=(std::min)(x1,sw);y1=(std::min)(y1,sh);x2=(std::min)(x2,sw);y2=(std::min)(y2,sh);if(x2<=x1||y2<=y1||x2-x1<8||y2-y1<8)goto crop_fail;Bitmap* cut=src.Clone((INT)x1,(INT)y1,(INT)(x2-x1),(INT)(y2-y1),PixelFormat32bppARGB);if(!cut||cut->GetLastStatus()!=Ok){delete cut;goto crop_fail;}wchar_t d[MAX_PATH]{},n[MAX_PATH]{};GetTempPathW(MAX_PATH,d);GetTempFileNameW(d,L"DSE",0,n);std::wstring out=n;DeleteFileW(n);out+=L".jpg";bool ok=SaveJpeg(*cut,out);delete cut;if(!ok){DeleteFileW(out.c_str());goto crop_fail;}outputs.push_back({index,out});}PushUndo();for(const auto& p:outputs)pages[p.first].path=p.second;cropMode=false;draggingCrop=false;cropHasSelection=false;SetWindowTextW(GetDlgItem(editorWnd,ID_CROP),L"Crop");Rebuild(selected);return true;crop_fail:for(const auto& p:outputs)DeleteFileW(p.second.c_str());return false;}
+int CropRulerHandleAt(int x,int y){if(!cropHasSelection)return CROP_NONE;RECT rc{};REAL ox=0,oy=0,dw=0,dh=0,scale=0;PreviewImageBounds(rc,ox,oy,dw,dh,scale);if(scale<=0)return CROP_NONE;if(y>=oy-18&&y<=oy+3){if(abs(x-cropRect.left)<=9)return CROP_LEFT;if(abs(x-cropRect.right)<=9)return CROP_RIGHT;}if(x>=ox-18&&x<=ox+3){if(abs(y-cropRect.top)<=9)return CROP_TOP;if(abs(y-cropRect.bottom)<=9)return CROP_BOTTOM;}return CROP_NONE;}
 int CropHandleAt(int x,int y){
  const int t=12;
  if(abs(x-cropRect.left)<=t&&abs(y-cropRect.top)<=t)return CROP_LEFT|CROP_TOP;
@@ -516,9 +517,9 @@ LRESULT CALLBACK PreviewProc(HWND h,UINT m,WPARAM w,LPARAM l){
   SetCursor(LoadCursorW(nullptr,cursor));return TRUE;
  }
  if(cropMode&&m==WM_LBUTTONDOWN){
-  int x=GET_X_LPARAM(l),y=GET_Y_LPARAM(l);RECT bounds{};REAL ox=0,oy=0,dw=0,dh=0,scale=0;PreviewImageBounds(bounds,ox,oy,dw,dh,scale);
-  if(scale>0&&x>=ox&&x<=ox+dw&&y>=oy&&y<=oy+dh){
-   int hit=cropHasSelection?CropHandleAt(x,y):CROP_NONE;cropCreatingSelection=(hit==CROP_NONE);
+  int x=GET_X_LPARAM(l),y=GET_Y_LPARAM(l);RECT bounds{};REAL ox=0,oy=0,dw=0,dh=0,scale=0;PreviewImageBounds(bounds,ox,oy,dw,dh,scale);int rulerHit=CropRulerHandleAt(x,y);
+  if(scale>0&&((x>=ox&&x<=ox+dw&&y>=oy&&y<=oy+dh)||rulerHit!=CROP_NONE)){
+   int hit=rulerHit!=CROP_NONE?rulerHit:(cropHasSelection?CropHandleAt(x,y):CROP_NONE);cropCreatingSelection=(hit==CROP_NONE);
    cropDragHandle=cropCreatingSelection?CROP_NONE:hit;cropStartX=x;cropStartY=y;cropStartRect=cropRect;
    cropPending=true;draggingCrop=false;SetFocus(h);SetCapture(h);
   }return 0;
@@ -544,7 +545,7 @@ LRESULT CALLBACK PreviewProc(HWND h,UINT m,WPARAM w,LPARAM l){
     if(cropDragHandle&CROP_BOTTOM)cropRect.bottom=(std::min)(maxY,(std::max)((LONG)y,cropRect.top+12));
    }
    InvalidateRect(h,nullptr,FALSE);
-  }else if(cropHasSelection){int hit=CropHandleAt(x,y);SetCursor(LoadCursorW(nullptr,hit?CropCursorName(hit):IDC_CROSS));}else SetCursor(LoadCursorW(nullptr,IDC_CROSS));
+  }else if(cropHasSelection){int hit=CropRulerHandleAt(x,y);if(!hit)hit=CropHandleAt(x,y);SetCursor(LoadCursorW(nullptr,hit?CropCursorName(hit):IDC_CROSS));}else SetCursor(LoadCursorW(nullptr,IDC_CROSS));
   return 0;
  }
  if(cropMode&&m==WM_LBUTTONUP&&(draggingCrop||cropPending)){
@@ -737,6 +738,9 @@ void DrawPreview(HWND h,HDC dc){
  REAL w=(REAL)previewOriginalWidth*scale,hgt=(REAL)previewOriginalHeight*scale;
  REAL ox=((REAL)(rc.right-rc.left)-w)/2+previewPanX,oy=((REAL)(rc.bottom-rc.top)-hgt)/2+previewPanY;
  g.SetInterpolationMode(InterpolationModeHighQualityBicubic);g.DrawImage(previewBitmap,ox,oy,w,hgt);
+ if(cropMode){
+  SolidBrush rulerBg(Color(255,225,230,237));g.FillRectangle(&rulerBg,ox,oy-16,w,16);g.FillRectangle(&rulerBg,ox-16,oy,16,hgt);Pen rulerLine(Color(255,120,130,145),1.0f);g.DrawLine(&rulerLine,ox,oy-1,ox+w,oy-1);g.DrawLine(&rulerLine,ox-1,oy,ox-1,oy+hgt);Pen ticks(Color(255,110,120,135),1.0f);for(int i=0;i<=20;++i){REAL px=ox+w*i/20.0f,py=oy+hgt*i/20.0f,th=(i%2==0)?8.0f:4.0f;g.DrawLine(&ticks,px,oy-1,px,oy-1-th);g.DrawLine(&ticks,ox-1,py,ox-1-th,py);}if(cropHasSelection){SolidBrush marker(Color(255,30,105,220));REAL mx[2]={(REAL)cropRect.left,(REAL)cropRect.right},my[2]={(REAL)cropRect.top,(REAL)cropRect.bottom};for(int i=0;i<2;++i){g.FillRectangle(&marker,mx[i]-4,oy-15,8,14);g.FillRectangle(&marker,ox-15,my[i]-4,14,8);}}
+ }
  if(cropMode&&cropHasSelection){
   GraphicsState state=g.Save();g.SetClip(RectF(ox,oy,w,hgt));
   SolidBrush shade(Color(145,0,0,0));
