@@ -14,15 +14,20 @@ A lightweight portable Windows desktop application for arranging scanned or impo
 ## Implemented features
 
 ### Scan and import
-- WIA acquisition dialog; scanner-specific options are provided by the installed driver
+- WIA acquisition dialog
+- Scan presets: Color, Grayscale, Text, and Driver default, with quality/size bias
+- Last-used scan preset is saved locally
 - Import multiple JPG, JPEG, PNG, BMP, TIF, and TIFF images
 - Drag and drop image files into the application
+
+Scan presets use the WIA acquisition intent and bias values to ask the scanner driver to prepare suitable settings. Drivers may interpret or ignore these requests. DPI and other device-specific controls remain in the driver's WIA dialog. See [WIA image intent](https://learn.microsoft.com/en-us/previous-versions/windows/desktop/wiaaut/-wiaaut-wiaimageintent) and [WIA image bias](https://learn.microsoft.com/en-us/previous-versions/windows/desktop/wiaaut/-wiaaut-wiaimagebias).
 
 ### Page organization and editing
 - Thumbnail page list and selected-page preview
 - Multi-select pages, including Ctrl+A
 - Drag-and-drop page reordering, plus Move Up and Move Down
 - Remove selected pages with the button or Delete key
+- Clear All with confirmation
 - Undo and redo recent page operations and edits with buttons or Ctrl+Z / Ctrl+Y; up to 50 history steps
 - Rotate pages 90 degrees clockwise or counterclockwise
 - Crop using visible edge and corner handles; drag inside the crop frame to move the selection
@@ -36,16 +41,26 @@ A lightweight portable Windows desktop application for arranging scanned or impo
 - Automatically avoid overwriting existing image files by adding a numbered suffix
 - Automatically save and restore the last workspace between launches
 
-Session data and persisted page copies are stored locally in the user's Local AppData folder under ScanAndPdfArranger. Imported or edited page images are copied there so the saved workspace does not depend on temporary scan/edit files remaining available. Large workspaces therefore consume local disk space.
+Keyboard shortcuts:
+- Ctrl+O: Import images
+- Ctrl+S: Export PDF
+- Ctrl+Shift+S: Save images
+- Ctrl+A: Select all pages
+- Delete: Remove selected pages
+- Ctrl+Z / Ctrl+Y: Undo / Redo
+- Page Up / Page Down: Previous / next page
+- Home / End: First / last page
+
+Session data, scan preferences, and persisted page copies are stored locally in the user's Local AppData folder under ScanAndPdfArranger. Imported or edited page images are copied there so the saved workspace does not depend on temporary scan/edit files remaining available. Large workspaces therefore consume local disk space.
 
 OCR and searchable text are intentionally excluded.
 
 ## Planned, not implemented
-- Reusable scan profiles and direct controls for scanner DPI/color settings beyond what the WIA driver dialog exposes
+- Direct DPI controls and reusable custom scanner profiles beyond the built-in WIA intent presets
 - TWAIN as an additional scanner backend
 - Import existing PDF documents and export selected pages as separate PDFs; this requires a PDF parsing/rendering dependency to be evaluated for x86 and Windows 7 compatibility
 - Persistent output-folder preference and additional filename-conflict policies
-- Further keyboard shortcuts, usability polish, and session management controls
+- More session management controls and usability polish
 
 ## Development principles
 - Keep the application native, small, and offline-capable.

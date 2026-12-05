@@ -13,26 +13,28 @@ This roadmap combines the accepted project blueprint with the workflow ideas in 
 ## Current implementation status
 
 ### Implemented in the native app
-- WIA acquisition dialog and multi-image import, including drag-and-drop files.
-- Thumbnail workspace, multi-select, Ctrl+A, batch delete, and drag reorder.
-- Undo/redo for adding, removing, reordering, scanning, rotating, and cropping pages; history is limited to 50 steps.
+- WIA acquisition dialog with persistent Color, Grayscale, Text, and Driver default presets using WIA intent and bias values.
+- Multi-image import and file drag-and-drop.
+- Thumbnail workspace, multi-select, Ctrl+A, batch delete, Clear All, and drag reorder.
+- Undo/redo for adding, removing, clearing, reordering, scanning, rotating, and cropping pages; history is limited to 50 steps.
 - Rotate and crop; crop frame has edge/corner resize handles and can be moved by dragging inside it.
 - Preview zoom, pan, and fit reset.
 - Multi-page A4 PDF export with High/Balanced/Smaller quality settings.
 - Batch JPEG/PNG image export with automatic non-overwriting filenames.
 - Local workspace autosave and restore, with persisted image copies under the user's Local AppData directory.
+- Common keyboard shortcuts for import, export, selection, deletion, undo/redo, and page navigation.
 
 ### Still planned
-- Reusable scanner profiles and direct WIA setting controls where supported by the device driver.
+- Direct DPI controls and reusable custom scanner profiles beyond the built-in WIA intent presets.
 - TWAIN as an optional scanner backend.
 - PDF import and separate-PDF export, after evaluating a suitable dependency.
-- Persistent output-folder preferences, more keyboard shortcuts, and session management controls.
+- Persistent output-folder preferences, more filename-conflict policies, and additional session management controls.
 
 ## Complete planned workflow
 
 ### 1. Scan and import
 - WIA scanning using installed Windows scanner drivers.
-- Scanner profiles with reusable DPI, color mode, and quality preferences where the driver exposes those settings.
+- Reusable scan profiles with DPI, color mode, and quality preferences where the driver exposes those settings.
 - Import multiple JPG, JPEG, PNG, BMP, TIF, and TIFF images through file picker and drag-and-drop.
 - Evaluate TWAIN as a secondary scanner backend after the WIA profile workflow is stable.
 
@@ -40,7 +42,7 @@ This roadmap combines the accepted project blueprint with the workflow ideas in 
 - Thumbnail/page workspace with clear selected-page state.
 - Multi-select pages.
 - Drag-and-drop page reordering, retaining keyboard/button alternatives.
-- Remove one or multiple pages.
+- Remove one or multiple pages and clear the workspace.
 - Undo and redo for page operations and image edits.
 - Rotate pages left/right.
 - Crop with visible edge/corner handles; drag inside the crop frame to move it and drag the boundary to resize it.
@@ -60,16 +62,16 @@ This roadmap combines the accepted project blueprint with the workflow ideas in 
 - Responsive layout when the window is resized.
 
 ## Next implementation batches
-1. **Scanner workflow:** scan profiles and exposed WIA DPI/color settings; preserve the current WIA acquisition route as fallback.
-2. **Output workflow:** persistent output folder, additional filename conflict policies, and PDF export hardening.
-3. **Session and usability:** session management controls, more keyboard shortcuts, and layout/error-handling polish.
+1. **Output workflow:** persistent output folder, additional filename conflict policies, and PDF export hardening.
+2. **Scanner workflow:** investigate direct WIA DPI controls and custom profile storage without changing the known-good acquisition route.
+3. **Session and usability:** session management controls, further keyboard shortcuts, and layout/error-handling polish.
 4. **Advanced compatibility:** assess TWAIN and PDF import/export extensions separately before adopting dependencies.
 
 Each batch should be implemented as a coherent change and built by GitHub Actions. The user should not need to test every small control change; hands-on testing is reserved for meaningful integrated milestones and hardware-dependent behavior.
 
 ## Risks and acceptance criteria
 - A successful CI build proves compilation and packaging, not scanner operation or Windows 7 runtime compatibility.
-- WIA scanner properties vary by device and driver. Profiles can only reliably save/apply settings the installed driver exposes.
+- WIA intent and bias are requests to the driver; driver support and interpretation vary. DPI remains device/driver dependent.
 - TWAIN support requires a separate driver interface and additional compatibility testing.
 - PDF import/rendering requires a suitable library. Dependency size, license, x86 support, and Windows 7 support must be checked before inclusion.
 - Session autosave copies working images into Local AppData. Large documents therefore consume local disk space.
