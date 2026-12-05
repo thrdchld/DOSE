@@ -24,14 +24,14 @@ A lightweight portable Windows desktop application for scanning, arranging, edit
 Scan presets use the WIA acquisition intent and bias values to ask the scanner driver to prepare suitable settings. Drivers may interpret or ignore these requests. DPI and other device-specific controls remain in the driver's WIA dialog. See [WIA image intent](https://learn.microsoft.com/en-us/previous-versions/windows/desktop/wiaaut/-wiaaut-wiaimageintent) and [WIA image bias](https://learn.microsoft.com/en-us/previous-versions/windows/desktop/wiaaut/-wiaaut-wiaimagebias).
 
 ### Page organization and editing
-- Thumbnail page workspace; the selected page can be opened for editing.
+- Thumbnail page workspace; double-click a page to open the dedicated editor window.
 - Multi-select pages, including Ctrl+A
 - Drag-and-drop page reordering, plus Move Up and Move Down
 - Remove selected pages with the button or Delete key
 - Clear All with confirmation
 - Undo and redo recent page operations and edits with buttons or Ctrl+Z / Ctrl+Y; up to 50 history steps
 - Rotate pages 90 degrees clockwise or counterclockwise
-- Crop selection starts with a direct drag anywhere on the page; a click without dragging does not alter the selection. Drag inside the selection to move it, or outside to draw a new selection. Press Esc to reset the selection.
+- Crop selection starts with a direct drag anywhere on the page; a click without dragging does not alter the selection. Drag inside the selection to move it, or outside to draw a new selection. Use Reset Crop or Esc to clear the selection.
 - Zoom the preview with the mouse wheel, pan by right-dragging, and double-click to reset fit
 
 ### Export and session
@@ -66,7 +66,7 @@ OCR and searchable text are intentionally excluded.
 
 ## Next development priorities
 
-1. Remove the always-visible preview panel and open the page editor only on double-click.
+1. Refine the double-click editor workflow and validate crop interactions on Windows.
 2. Continue prioritizing responsiveness, low memory use, and a simple thumbnail-first workspace.
 3. Refine native Win32 styling only where it improves clarity without adding heavy dependencies.
 
