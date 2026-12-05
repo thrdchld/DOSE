@@ -18,6 +18,7 @@
 #include <sstream>
 #include <iomanip>
 #include <process.h>
+#include <new>
 #include "pdfium_import.h"
 using namespace Gdiplus;
 #pragma comment(lib,"comctl32.lib")
