@@ -307,8 +307,8 @@ void DrawPreview(HWND h,HDC dc){
   SolidBrush shade(Color(145,0,0,0));
   g.FillRectangle(&shade,ox,oy,w,(REAL)cropRect.top-oy);
   g.FillRectangle(&shade,ox,(REAL)cropRect.bottom,w,oy+hgt-(REAL)cropRect.bottom);
-  g.FillRectangle(&shade,ox,(REAL)cropRect.top,(REAL)cropRect.left-ox,(REAL)cropRect.bottom-cropRect.top);
-  g.FillRectangle(&shade,(REAL)cropRect.right,(REAL)cropRect.top,ox+w-(REAL)cropRect.right,(REAL)cropRect.bottom-cropRect.top);
+  g.FillRectangle(&shade,ox,(REAL)cropRect.top,(REAL)cropRect.left-ox,(REAL)(cropRect.bottom-cropRect.top));
+  g.FillRectangle(&shade,(REAL)cropRect.right,(REAL)cropRect.top,ox+w-(REAL)cropRect.right,(REAL)(cropRect.bottom-cropRect.top));
   Pen border(Color(255,20,100,220),2.0f);g.DrawRectangle(&border,(REAL)cropRect.left,(REAL)cropRect.top,(REAL)(cropRect.right-cropRect.left),(REAL)(cropRect.bottom-cropRect.top));
   SolidBrush handle(Color(255,255,255,255));Pen hp(Color(255,20,100,220),1.5f);
   REAL cx[3]={(REAL)cropRect.left,(REAL)(cropRect.left+cropRect.right)/2,(REAL)cropRect.right};
