@@ -3,13 +3,30 @@
 This roadmap combines the accepted project blueprint with the workflow ideas in the supplied offline HTML reference and the feature direction of NAPS2. It is an implementation plan for this native Win32 application, not a promise of complete NAPS2 parity.
 
 ## Product constraints
-
 - Native Win32 C++ x86, portable ZIP, offline-capable.
 - Intended target: Windows 7 SP1 x86 and newer; runtime support remains unverified until tested on a real Windows 7 system.
 - GitHub Actions is the only build environment.
 - Keep the working WIA acquisition path stable.
 - A4 is the only PDF page size. Orientation is selected automatically; images are fitted proportionally without stretching.
 - English UI only. No OCR, searchable text, .NET runtime, installer, or administrator requirement.
+
+## Current implementation status
+
+### Implemented in the native app
+- WIA acquisition dialog and multi-image import, including drag-and-drop files.
+- Thumbnail workspace, multi-select, Ctrl+A, batch delete, and drag reorder.
+- Undo/redo for adding, removing, reordering, scanning, rotating, and cropping pages; history is limited to 50 steps.
+- Rotate and crop; crop frame has edge/corner resize handles and can be moved by dragging inside it.
+- Preview zoom, pan, and fit reset.
+- Multi-page A4 PDF export with High/Balanced/Smaller quality settings.
+- Batch JPEG/PNG image export with automatic non-overwriting filenames.
+- Local workspace autosave and restore, with persisted image copies under the user's Local AppData directory.
+
+### Still planned
+- Reusable scanner profiles and direct WIA setting controls where supported by the device driver.
+- TWAIN as an optional scanner backend.
+- PDF import and separate-PDF export, after evaluating a suitable dependency.
+- Persistent output-folder preferences, more keyboard shortcuts, and session management controls.
 
 ## Complete planned workflow
 
@@ -42,28 +59,23 @@ This roadmap combines the accepted project blueprint with the workflow ideas in 
 - Clear status/error messages and confirmation for destructive operations.
 - Responsive layout when the window is resized.
 
-## Implementation batches
-
-1. **Interaction foundation:** crop move/resize behavior, page multi-select and drag reorder, consistent selection state.
-2. **Editing workflow:** undo/redo, batch delete, rotation/crop history, preview zoom and pan.
-3. **Scanner workflow:** scan profiles and exposed WIA DPI/color settings; preserve the current WIA acquisition route as fallback.
-4. **Output workflow:** image export, output folder and conflict policy, PDF export hardening.
-5. **Persistence and polish:** session restore, keyboard shortcuts, layout and error handling.
-6. **Advanced compatibility:** assess TWAIN and PDF import/export extensions separately before adopting dependencies.
+## Next implementation batches
+1. **Scanner workflow:** scan profiles and exposed WIA DPI/color settings; preserve the current WIA acquisition route as fallback.
+2. **Output workflow:** persistent output folder, additional filename conflict policies, and PDF export hardening.
+3. **Session and usability:** session management controls, more keyboard shortcuts, and layout/error-handling polish.
+4. **Advanced compatibility:** assess TWAIN and PDF import/export extensions separately before adopting dependencies.
 
 Each batch should be implemented as a coherent change and built by GitHub Actions. The user should not need to test every small control change; hands-on testing is reserved for meaningful integrated milestones and hardware-dependent behavior.
 
 ## Risks and acceptance criteria
-
 - A successful CI build proves compilation and packaging, not scanner operation or Windows 7 runtime compatibility.
 - WIA scanner properties vary by device and driver. Profiles can only reliably save/apply settings the installed driver exposes.
 - TWAIN support requires a separate driver interface and additional compatibility testing.
 - PDF import/rendering requires a suitable library. Dependency size, license, x86 support, and Windows 7 support must be checked before inclusion.
-- Undo/redo and session restore require a stable document model; they should not be bolted onto the current page-vector implementation without first centralizing document operations.
-- The app can be released as a usable beta with known limitations, provided core scan/import, page organization, crop/rotate, and A4 PDF export work and known issues are documented.
+- Session autosave copies working images into Local AppData. Large documents therefore consume local disk space.
+- The app can be released as a usable beta with known limitations, provided core scan/import, page organization, crop/rotate, session restore, and A4 PDF export work and known issues are documented.
 
 ## Explicitly out of scope
-
 - OCR and searchable PDF text.
 - Non-A4 PDF page sizes.
 - .NET runtime or installer-based deployment.

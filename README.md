@@ -5,34 +5,51 @@ A lightweight portable Windows desktop application for arranging scanned or impo
 ## Platform and build
 - Native Win32 C++ application, 32-bit (x86)
 - Intended target: Windows 7 SP1 x86 and newer
-- No .NET Framework dependency
-- MSVC runtime statically linked (/MT)
+- No .NET Framework dependency; MSVC runtime statically linked (/MT)
 - No installer; no administrator privileges required to launch
 - Official builds and packaging run through GitHub Actions
 
-**Compatibility note:** setting the Windows 7 API target and building x86 does not prove runtime compatibility. A real Windows 7 SP1 x86 test is still required before support can be marked verified. Scanner operation depends on a compatible scanner driver installed in Windows.
+**Compatibility note:** a successful x86 build does not prove Windows 7 runtime compatibility. A real Windows 7 SP1 x86 test is still required. Scanner operation depends on a compatible scanner driver installed in Windows.
 
-## Current features
-- Import multiple JPG, JPEG, PNG, BMP, TIF, and TIFF images through the file picker or by dragging files into the application
+## Implemented features
+
+### Scan and import
+- WIA acquisition dialog; scanner-specific options are provided by the installed driver
+- Import multiple JPG, JPEG, PNG, BMP, TIF, and TIFF images
+- Drag and drop image files into the application
+
+### Page organization and editing
 - Thumbnail page list and selected-page preview
-- Remove pages and move pages up or down
+- Multi-select pages, including Ctrl+A
+- Drag-and-drop page reordering, plus Move Up and Move Down
+- Remove selected pages with the button or Delete key
+- Undo and redo recent page operations and edits with buttons or Ctrl+Z / Ctrl+Y; up to 50 history steps
 - Rotate pages 90 degrees clockwise or counterclockwise
-- Crop a page by dragging a selection over its preview
-- Export arranged pages as a multi-page PDF
-- Export every PDF page on A4 paper, automatically using portrait or landscape orientation to match the source image
-- Fit images proportionally inside A4 with centered placement; no stretching or automatic cropping
-- Choose PDF image quality during export: High (90), Balanced (80), or Smaller file (65)
-- Acquire a scan through the Windows Image Acquisition (WIA) acquisition dialog; scanner-specific options are controlled by the installed driver
+- Crop using visible edge and corner handles; drag inside the crop frame to move the selection
+- Zoom the preview with the mouse wheel, pan by right-dragging, and double-click to reset fit
 
-PDF pages use A4 dimensions. Each image is scaled proportionally to fit within the page and centered, leaving white margins where needed. The app does not stretch or crop the image during export; use the Crop tool to remove unwanted areas before exporting. OCR and searchable text are intentionally excluded.
+### Export and session
+- Multi-page PDF export, fixed A4, portrait or landscape chosen automatically
+- Images fit proportionally inside A4 with centered placement; no stretching or automatic cropping
+- PDF image quality: High (90), Balanced (80), or Smaller file (65)
+- Export selected pages, or all pages when none are selected, as JPEG or PNG
+- Automatically avoid overwriting existing image files by adding a numbered suffix
+- Automatically save and restore the last workspace between launches
 
-## Not implemented yet
-- Saved scan profiles
-- PDF page-size presets (such as A4 and Letter)
-- Advanced scanner settings outside the standard WIA acquisition dialog
+Session data and persisted page copies are stored locally in the user's Local AppData folder under ScanAndPdfArranger. Imported or edited page images are copied there so the saved workspace does not depend on temporary scan/edit files remaining available. Large workspaces therefore consume local disk space.
+
+OCR and searchable text are intentionally excluded.
+
+## Planned, not implemented
+- Reusable scan profiles and direct controls for scanner DPI/color settings beyond what the WIA driver dialog exposes
+- TWAIN as an additional scanner backend
+- Import existing PDF documents and export selected pages as separate PDFs; this requires a PDF parsing/rendering dependency to be evaluated for x86 and Windows 7 compatibility
+- Persistent output-folder preference and additional filename-conflict policies
+- Further keyboard shortcuts, usability polish, and session management controls
 
 ## Development principles
 - Keep the application native, small, and offline-capable.
 - Avoid unnecessary runtime and third-party dependencies.
 - Never claim Windows 7 runtime compatibility solely from a successful CI compile.
-- Verify each milestone through GitHub Actions; no local build is required.
+- Verify each implementation milestone through GitHub Actions; no local build is required.
+- Prefer integrated feature batches over hands-on testing after every small change.
