@@ -68,7 +68,7 @@ void Add(){
 }
 std::vector<int> SelectedPageIndices(){
  std::vector<int> ids;for(int i=ListView_GetNextItem(listView,-1,LVNI_SELECTED);i>=0;i=ListView_GetNextItem(listView,i,LVNI_SELECTED))ids.push_back(i);
- if(ids.empty()&&selected>=0)ids.push_back(selected);return ids;
+ return ids;
 }
 void Remove(){
  std::vector<int> ids=SelectedPageIndices();if(ids.empty())return;
@@ -360,9 +360,10 @@ LRESULT CALLBACK Proc(HWND h,UINT m,WPARAM w,LPARAM l){
   return 0;
  }
  case WM_LBUTTONUP:if(pageDragging){
+  int from=pageDragSource,to=pageDropTarget;pageDragging=false;
+  if(GetCapture()==h)ReleaseCapture();
   if(pageDragImage){ImageList_DragLeave(listView);ImageList_EndDrag();ImageList_Destroy(pageDragImage);pageDragImage=nullptr;}
-  if(GetCapture()==h)ReleaseCapture();pageDragging=false;
-  int from=pageDragSource,to=pageDropTarget;pageDragSource=pageDropTarget=-1;
+  pageDragSource=pageDropTarget=-1;
   if(from>=0&&from<(int)pages.size()&&to>=0&&to<(int)pages.size()&&from!=to){
    Page moving=pages[from];pages.erase(pages.begin()+from);if(from<to)--to;
    to=(std::max)(0,(std::min)(to,(int)pages.size()));pages.insert(pages.begin()+to,moving);Rebuild(to);
