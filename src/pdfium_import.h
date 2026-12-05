@@ -165,8 +165,8 @@ inline bool RenderPdfToImages(const std::wstring& pdfPath,
     }
 
     std::vector<std::wstring> rendered;
-    CLSID jpeg = {};
-    if (!GetJpegEncoder(jpeg)) {
+    CLSID jpegCheck = {};
+    if (!GetJpegEncoder(jpegCheck)) {
         api.closeDocument(document);
         error = L"The JPEG image encoder is unavailable.";
         return false;
