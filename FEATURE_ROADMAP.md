@@ -73,7 +73,7 @@ This roadmap combines the accepted project blueprint with the workflow ideas in 
 
 ## Next implementation batches
 1. **Scanner workflow:** investigate direct WIA DPI controls and custom profile storage without changing the known-good acquisition route.
-2. **Advanced compatibility:** evaluate PDF import and TWAIN separately, checking license, binary size, x86 build support, and Windows 7 runtime requirements before adoption.
+2. **Advanced compatibility:** evaluate TWAIN as an additional scanner backend, checking x86 build support and Windows 7 runtime behavior.
 3. **Session and usability:** session management controls, more filename-conflict policies, and layout/error-handling polish.
 
 Each batch should be implemented as a coherent change and built by GitHub Actions. The user should not need to test every small control change; hands-on testing is reserved for meaningful integrated milestones and hardware-dependent behavior.
@@ -82,7 +82,7 @@ Each batch should be implemented as a coherent change and built by GitHub Action
 - A successful CI build proves compilation and packaging, not scanner operation or Windows 7 runtime compatibility.
 - WIA intent and bias are requests to the driver; driver support and interpretation vary. DPI remains device/driver dependent.
 - TWAIN support requires a separate driver interface and additional compatibility testing.
-- PDF import/rendering requires a suitable library. Dependency size, license, x86 support, and Windows 7 support must be checked before inclusion.
+- PDFium is a bundled native dependency. Keep its binary and license notices in the portable ZIP; Windows 7 runtime behavior still requires testing on a real Windows 7 system.
 - Session autosave copies working images into Local AppData. Large documents therefore consume local disk space.
 - The app can be released as a usable beta with known limitations, provided core scan/import, page organization, crop/rotate, session restore, and A4 PDF export work and known issues are documented.
 
