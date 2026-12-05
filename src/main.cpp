@@ -72,9 +72,14 @@ bool SaveSession(){
  std::wstring assets=dir+L"\\assets";
  std::vector<std::wstring> stored;stored.reserve(pages.size());
  for(size_t i=0;i<pages.size();++i){
-  const wchar_t* ext=PathFindExtensionW(pages[i].path.c_str());if(!ext||!*ext)ext=L".jpg";
-  std::wstring dest=assets+L"\\page_"+std::to_wstring(i+1)+ext;
-  if(_wcsicmp(pages[i].path.c_str(),dest.c_str())!=0&&!CopyFileW(pages[i].path.c_str(),dest.c_str(),FALSE))return false;
+  const std::wstring& source=pages[i].path;std::wstring prefix=assets+L"\\";
+  if(_wcsnicmp(source.c_str(),prefix.c_str(),prefix.size())==0){stored.push_back(source);continue;}
+  const wchar_t* ext=PathFindExtensionW(source.c_str());if(!ext||!*ext)ext=L".jpg";
+  unsigned long long hash=1469598103934665603ULL;
+  for(wchar_t ch:source){hash^=(unsigned long long)ch;hash*=1099511628211ULL;}
+  std::wostringstream key;key<<std::hex<<hash;
+  std::wstring dest=assets+L"\\page_"+key.str()+ext;
+  if(_wcsicmp(source.c_str(),dest.c_str())!=0&&!CopyFileW(source.c_str(),dest.c_str(),FALSE))return false;
   stored.push_back(dest);
  }
  std::wstring temp=dir+L"\\session.tmp",manifest=dir+L"\\session.dat";
