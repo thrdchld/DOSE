@@ -17,8 +17,9 @@ A lightweight portable Windows desktop application for arranging scanned or impo
 - WIA acquisition dialog
 - Scan presets: Color, Grayscale, Text, and Driver default, with quality/size bias
 - Last-used scan preset is saved locally
-- Import multiple JPG, JPEG, PNG, BMP, TIF, and TIFF images
-- Drag and drop image files into the application
+- Import multi-page PDF documents and multiple JPG, JPEG, PNG, BMP, TIF, and TIFF images
+- PDF pages are rendered at 200 DPI into the same editable page workspace as imported images and scans
+- Drag and drop PDF and image files into the application
 
 Scan presets use the WIA acquisition intent and bias values to ask the scanner driver to prepare suitable settings. Drivers may interpret or ignore these requests. DPI and other device-specific controls remain in the driver's WIA dialog. See [WIA image intent](https://learn.microsoft.com/en-us/previous-versions/windows/desktop/wiaaut/-wiaaut-wiaimageintent) and [WIA image bias](https://learn.microsoft.com/en-us/previous-versions/windows/desktop/wiaaut/-wiaaut-wiaimagebias).
 
@@ -44,7 +45,7 @@ Scan presets use the WIA acquisition intent and bias values to ask the scanner d
 - Automatically save and restore the last workspace between launches
 
 Keyboard shortcuts:
-- Ctrl+O: Import images
+- Ctrl+O: Import PDF and image files
 - Ctrl+S: Export PDF
 - Ctrl+Shift+S: Save images
 - Ctrl+A: Select all pages
@@ -57,10 +58,15 @@ Session data, scan preferences, output-folder preference, and persisted page cop
 
 OCR and searchable text are intentionally excluded.
 
+## PDF import notes
+- PDF rendering uses the x86 PDFium runtime bundled beside the executable; the runtime is sourced from the NAPS2.Pdfium.Binaries package (version 1.3.0).
+- Imported PDF pages are rasterized at 200 DPI and become ordinary workspace images. They can be reordered, cropped, rotated, deleted, and exported with scanned or imported image pages.
+- Password-protected or damaged PDFs are reported as failed imports; password entry is not implemented.
+- PDF import is raster-based, so original selectable text, vector content, and PDF layers are not preserved. OCR/searchable text is intentionally excluded.
+
 ## Planned, not implemented
 - Direct DPI controls and reusable custom scanner profiles beyond the built-in WIA intent presets
 - TWAIN as an additional scanner backend
-- Import existing PDF documents; this requires a PDF parsing/rendering dependency to be evaluated for x86 and Windows 7 compatibility
 - More filename-conflict policies and session management controls
 
 ## Development principles
