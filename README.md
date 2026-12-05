@@ -64,10 +64,13 @@ OCR and searchable text are intentionally excluded.
 - Password-protected or damaged PDFs are reported as failed imports; password entry is not implemented.
 - PDF import is raster-based, so original selectable text, vector content, and PDF layers are not preserved. OCR/searchable text is intentionally excluded.
 
-## Planned, not implemented
-- Direct DPI controls and reusable custom scanner profiles beyond the built-in WIA intent presets
-- TWAIN as an additional scanner backend
-- More filename-conflict policies and session management controls
+## Next development priorities
+
+1. Improve speed and responsiveness, especially thumbnail generation, page selection/reordering, preview rendering, session autosave, and import/export.
+2. Redesign the native Win32 interface to follow the supplied `pdf_arranger_offline.html` reference: grouped NAPS2-style toolbar, thumbnail grid, page-card selection, marquee selection, clearer drag indicators, and bottom status bar.
+3. Revisit direct WIA DPI controls and reusable scan profiles only after the first two priorities are stable.
+
+TWAIN and OCR are intentionally not part of the project scope. The HTML file is a design and interaction reference; the application remains a native Win32 program and will not embed a browser engine.
 
 ## Development principles
 - Keep the application native, small, and offline-capable.
