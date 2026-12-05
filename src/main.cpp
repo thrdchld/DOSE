@@ -128,6 +128,12 @@ bool LoadSession(){
  CloseHandle(h);if(!ok||restored.empty())return false;
  pages=std::move(restored);int wanted=active<(DWORD)pages.size()?(int)active:0;Rebuild(wanted);return true;
 }
+void SelectOnly(int i){
+ if(i<0||i>=(int)pages.size())return;
+ ListView_SetItemState(listView,-1,0,LVIS_SELECTED|LVIS_FOCUSED);selected=i;
+ ListView_SetItemState(listView,i,LVIS_SELECTED|LVIS_FOCUSED,LVIS_SELECTED|LVIS_FOCUSED);
+ InvalidateRect(preview,nullptr,TRUE);Status();
+}
 void Select(int i){selected=(i>=0&&i<(int)pages.size())?i:-1;previewZoom=1.0f;previewPanX=previewPanY=0;if(selected>=0)ListView_SetItemState(listView,selected,LVIS_SELECTED|LVIS_FOCUSED,LVIS_SELECTED|LVIS_FOCUSED);InvalidateRect(preview,nullptr,TRUE);Status();}
 void Rebuild(int wanted){
  ListView_DeleteAllItems(listView);ImageList_RemoveAll(images);
@@ -575,9 +581,15 @@ LRESULT CALLBACK Proc(HWND h,UINT m,WPARAM w,LPARAM l){
    }else if(((LPNMHDR)l)->code==LVN_KEYDOWN){
     NMLVKEYDOWN* key=(NMLVKEYDOWN*)l;
     if(key->wVKey==VK_DELETE){Remove();return 0;}
+    if(key->wVKey==VK_PRIOR){if(selected>0)SelectOnly(selected-1);return 0;}
+    if(key->wVKey==VK_NEXT){if(selected+1<(int)pages.size())SelectOnly(selected+1);return 0;}
+    if(key->wVKey==VK_HOME){SelectOnly(0);return 0;}
+    if(key->wVKey==VK_END){SelectOnly((int)pages.size()-1);return 0;}
     if(GetKeyState(VK_CONTROL)&0x8000){
      if(key->wVKey=='A'){ListView_SetItemState(listView,-1,LVIS_SELECTED,LVIS_SELECTED);return 0;}
      if(key->wVKey=='Z'){Undo();return 0;}if(key->wVKey=='Y'){Redo();return 0;}
+     if(key->wVKey=='O'){Add();return 0;}
+     if(key->wVKey=='S'){if(GetKeyState(VK_SHIFT)&0x8000)ExportImages();else ExportPdf();return 0;}
     }
    }
   }break;
