@@ -164,7 +164,8 @@ void Rebuild(int wanted){
   WIN32_FILE_ATTRIBUTE_DATA stamp{};
   if(!GetFileAttributesExW(page.path.c_str(),GetFileExInfoStandard,&stamp))continue;
   ULONGLONG fileSize=((ULONGLONG)stamp.nFileSizeHigh<<32)|stamp.nFileSizeLow;
-  bool thumbnailCurrent=page.thumbnailIndex>=0&&_wcsicmp(page.thumbnailPath.c_str(),page.path.c_str())==0&&page.thumbnailSize==fileSize&&
+  bool sameThumbnailSource=page.thumbnailIndex>=0&&_wcsicmp(page.thumbnailPath.c_str(),page.path.c_str())==0;
+  bool thumbnailCurrent=sameThumbnailSource&&page.thumbnailSize==fileSize&&
    CompareFileTime(&page.thumbnailWriteTime,&stamp.ftLastWriteTime)==0;
   int ix=page.thumbnailIndex;
   if(!thumbnailCurrent){
@@ -175,10 +176,10 @@ void Rebuild(int wanted){
    g.DrawImage(&src,(112-w)/2,(142-h)/2,w,h);
    HBITMAP hb=nullptr;
    if(thumb.GetHBITMAP(Color(255,248,248,248),&hb)!=Ok||!hb)continue;
-   if(ix>=0){
-    if(!ImageList_Replace(images,ix,hb,nullptr))ix=ImageList_Add(images,hb,nullptr);
-   }else ix=ImageList_Add(images,hb,nullptr);
-   DeleteObject(hb);
+   if(sameThumbnailSource){
+   if(!ImageList_Replace(images,ix,hb,nullptr))ix=ImageList_Add(images,hb,nullptr);
+  }else ix=ImageList_Add(images,hb,nullptr);
+  DeleteObject(hb);
    if(ix<0)continue;
    page.thumbnailIndex=ix;page.thumbnailPath=page.path;page.thumbnailSize=fileSize;page.thumbnailWriteTime=stamp.ftLastWriteTime;
   }
