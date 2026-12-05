@@ -26,7 +26,7 @@ using namespace Gdiplus;
 #pragma comment(lib,"shlwapi.lib")
 #pragma comment(lib,"ole32.lib")
 namespace {
-enum { ID_ADD=1001, ID_REMOVE, ID_UP, ID_DOWN, ID_LIST=1100, ID_PREVIEW, ID_STATUS, ID_EXPORT, ID_SCAN, ID_ROTATE_LEFT, ID_ROTATE_RIGHT, ID_CROP, ID_SCAN_COLOR=1201, ID_SCAN_GRAY, ID_SCAN_TEXT, ID_SCAN_DEFAULT, ID_UNDO, ID_REDO, ID_SAVE_IMAGES, ID_CLEAR, ID_CROP_RESET };
+enum { ID_ADD=1001, ID_REMOVE, ID_UP, ID_DOWN, ID_LIST=1100, ID_PREVIEW, ID_STATUS, ID_EXPORT, ID_SCAN, ID_ROTATE_LEFT, ID_ROTATE_RIGHT, ID_CROP, ID_SCAN_COLOR=1201, ID_SCAN_GRAY, ID_SCAN_TEXT, ID_SCAN_DEFAULT, ID_UNDO, ID_REDO, ID_SAVE_IMAGES, ID_CLEAR, ID_CROP_RESET, ID_CROP_LEFT=1301, ID_CROP_RIGHT, ID_CROP_TOP, ID_CROP_BOTTOM, ID_CROP_ALL };
 constexpr UINT WM_APP_IMPORT_DONE = WM_APP + 1;
 constexpr UINT WM_APP_EXPORT_DONE = WM_APP + 2;
 struct Page { std::wstring path,name,thumbnailPath; int thumbnailIndex=-1; ULONGLONG thumbnailSize=0; FILETIME thumbnailWriteTime{}; };
@@ -45,7 +45,7 @@ struct ExportResult { HWND owner=nullptr; std::vector<Page> pages; std::wstring 
 struct ImportResult { HWND owner=nullptr; std::vector<std::wstring> paths; std::vector<Page> accepted; std::vector<std::wstring> failures; };
 int selected=-1;bool pageDragging=false;int pageDragSource=-1,pageDropTarget=-1;HIMAGELIST pageDragImage=nullptr;
 Bitmap* previewBitmap=nullptr;std::wstring previewBitmapPath;UINT previewOriginalWidth=0,previewOriginalHeight=0;ULONGLONG previewFileSize=0;FILETIME previewWriteTime{};
-bool cropMode=false,cropHasSelection=false,draggingCrop=false,cropPending=false,cropCreatingSelection=false; RECT cropRect{},cropStartRect{}; LONG cropStartX=0,cropStartY=0; int cropDragHandle=0; WNDPROC oldPreviewProc=nullptr;
+bool cropMode=false,cropHasSelection=false,draggingCrop=false,cropPending=false,cropCreatingSelection=false,cropSyncingControls=false; RECT cropRect{},cropStartRect{}; LONG cropStartX=0,cropStartY=0; int cropDragHandle=0; WNDPROC oldPreviewProc=nullptr;
 REAL previewZoom=1.0f,previewPanX=0.0f,previewPanY=0.0f;bool previewPanning=false;POINT previewPanStart{};REAL previewPanOriginX=0,previewPanOriginY=0;
 enum { CROP_NONE=0,CROP_LEFT=1,CROP_RIGHT=2,CROP_TOP=4,CROP_BOTTOM=8,CROP_MOVE=16 };
 LRESULT CALLBACK ListViewProc(HWND h,UINT m,WPARAM w,LPARAM l);
@@ -433,20 +433,9 @@ void PreviewImageBounds(RECT& rc,REAL& ox,REAL& oy,REAL& dw,REAL& dh,REAL& scale
  dw=(REAL)previewOriginalWidth*scale;dh=(REAL)previewOriginalHeight*scale;
  ox=((REAL)(rc.right-rc.left)-dw)/2+previewPanX;oy=((REAL)(rc.bottom-rc.top)-dh)/2+previewPanY;
 }
-bool ApplyCrop(RECT r){
- if(selected<0)return false;
- Bitmap source(pages[selected].path.c_str());if(source.GetLastStatus()!=Ok)return false;
- RECT client{};REAL ox=0,oy=0,dw=0,dh=0,scale=0;PreviewImageBounds(client,ox,oy,dw,dh,scale);if(scale<=0)return false;
- int x1=(int)(((REAL)r.left-ox)/scale),y1=(int)(((REAL)r.top-oy)/scale);
- int x2=(int)(((REAL)r.right-ox)/scale),y2=(int)(((REAL)r.bottom-oy)/scale);
- x1=(std::max)(0,(std::min)((int)source.GetWidth(),x1));y1=(std::max)(0,(std::min)((int)source.GetHeight(),y1));
- x2=(std::max)(0,(std::min)((int)source.GetWidth(),x2));y2=(std::max)(0,(std::min)((int)source.GetHeight(),y2));
- if(x2-x1<8||y2-y1<8)return false;
- Bitmap* cropped=source.Clone(x1,y1,x2-x1,y2-y1,PixelFormat32bppARGB);if(!cropped||cropped->GetLastStatus()!=Ok){delete cropped;return false;}
- wchar_t dir[MAX_PATH]={},name[MAX_PATH]={};GetTempPathW(MAX_PATH,dir);GetTempFileNameW(dir,L"SPA",0,name);std::wstring output=name;DeleteFileW(name);output+=L".jpg";
- bool ok=SaveJpeg(*cropped,output);delete cropped;if(!ok){DeleteFileW(output.c_str());return false;}
- PushUndo();pages[selected].path=output;cropMode=false;draggingCrop=false;SetWindowTextW(GetDlgItem(editorWnd,ID_CROP),L"Crop");Rebuild(selected);return true;
-}
+void SyncCropControlsFromRect(){if(!editorWnd||!preview||!cropHasSelection)return;RECT rc{};REAL ox=0,oy=0,dw=0,dh=0,scale=0;PreviewImageBounds(rc,ox,oy,dw,dh,scale);if(dw<=0||dh<=0)return;double v[4]={100.0*((double)cropRect.left-ox)/dw,100.0*(ox+dw-(double)cropRect.right)/dw,100.0*((double)cropRect.top-oy)/dh,100.0*(oy+dh-(double)cropRect.bottom)/dh};const int ids[]={ID_CROP_LEFT,ID_CROP_RIGHT,ID_CROP_TOP,ID_CROP_BOTTOM};cropSyncingControls=true;for(int i=0;i<4;++i){wchar_t t[24];swprintf_s(t,L"%.2f",v[i]);SetWindowTextW(GetDlgItem(editorWnd,ids[i]),t);}cropSyncingControls=false;}
+void SyncCropRectFromControls(){if(cropSyncingControls||!cropMode||!preview)return;const int ids[]={ID_CROP_LEFT,ID_CROP_RIGHT,ID_CROP_TOP,ID_CROP_BOTTOM};double v[4]{};for(int i=0;i<4;++i){wchar_t t[32]{};GetWindowTextW(GetDlgItem(editorWnd,ids[i]),t,32);wchar_t* e=nullptr;v[i]=wcstod(t,&e);if(e==t||!_finite(v[i]))v[i]=0;v[i]=(std::max)(0.0,(std::min)(99.0,v[i]));}if(v[0]+v[1]>=99)v[1]=98-v[0];if(v[2]+v[3]>=99)v[3]=98-v[2];RECT rc{};REAL ox=0,oy=0,dw=0,dh=0,scale=0;PreviewImageBounds(rc,ox,oy,dw,dh,scale);if(dw<=0||dh<=0)return;cropRect.left=(LONG)(ox+dw*v[0]/100);cropRect.right=(LONG)(ox+dw*(1-v[1]/100));cropRect.top=(LONG)(oy+dh*v[2]/100);cropRect.bottom=(LONG)(oy+dh*(1-v[3]/100));cropHasSelection=(cropRect.right-cropRect.left>=8&&cropRect.bottom-cropRect.top>=8);InvalidateRect(preview,nullptr,FALSE);}
+bool ApplyCrop(RECT r){if(selected<0||selected>=(int)pages.size())return false;RECT rc{};REAL ox=0,oy=0,dw=0,dh=0,scale=0;PreviewImageBounds(rc,ox,oy,dw,dh,scale);if(scale<=0)return false;double l=(r.left-ox)/dw,t=(r.top-oy)/dh,rr=(r.right-ox)/dw,bb=(r.bottom-oy)/dh;l=(std::max)(0.0,(std::min)(1.0,l));t=(std::max)(0.0,(std::min)(1.0,t));rr=(std::max)(0.0,(std::min)(1.0,rr));bb=(std::max)(0.0,(std::min)(1.0,bb));if(rr-l<.01||bb-t<.01)return false;std::vector<int> targets;if(IsDlgButtonChecked(editorWnd,ID_CROP_ALL)==BST_CHECKED)for(int i=ListView_GetNextItem(listView,-1,LVNI_SELECTED);i>=0;i=ListView_GetNextItem(listView,i,LVNI_SELECTED))if(i<(int)pages.size())targets.push_back(i);if(targets.empty())targets.push_back(selected);std::vector<std::pair<int,std::wstring>> outputs;for(int index:targets){Bitmap src(pages[index].path.c_str());if(src.GetLastStatus()!=Ok)goto crop_fail;UINT sw=src.GetWidth(),sh=src.GetHeight(),x1=(UINT)(l*sw),y1=(UINT)(t*sh),x2=(UINT)(rr*sw),y2=(UINT)(bb*sh);x1=(std::min)(x1,sw);y1=(std::min)(y1,sh);x2=(std::min)(x2,sw);y2=(std::min)(y2,sh);if(x2<=x1||y2<=y1||x2-x1<8||y2-y1<8)goto crop_fail;Bitmap* cut=src.Clone(x1,y1,x2-x1,y2-y1,PixelFormat32bppARGB);if(!cut||cut->GetLastStatus()!=Ok){delete cut;goto crop_fail;}wchar_t d[MAX_PATH]{},n[MAX_PATH]{};GetTempPathW(MAX_PATH,d);GetTempFileNameW(d,L"DSE",0,n);std::wstring out=n;DeleteFileW(n);out+=L".jpg";bool ok=SaveJpeg(*cut,out);delete cut;if(!ok){DeleteFileW(out.c_str());goto crop_fail;}outputs.push_back({index,out});}PushUndo();for(const auto& p:outputs)pages[p.first].path=p.second;cropMode=false;draggingCrop=false;cropHasSelection=false;SetWindowTextW(GetDlgItem(editorWnd,ID_CROP),L"Crop");Rebuild(selected);return true;crop_fail:for(const auto& p:outputs)DeleteFileW(p.second.c_str());return false;}
 int CropHandleAt(int x,int y){
  const int t=12;
  if(abs(x-cropRect.left)<=t&&abs(y-cropRect.top)<=t)return CROP_LEFT|CROP_TOP;
@@ -561,7 +550,7 @@ LRESULT CALLBACK PreviewProc(HWND h,UINT m,WPARAM w,LPARAM l){
  if(cropMode&&m==WM_LBUTTONUP&&(draggingCrop||cropPending)){
   if(GetCapture()==h)ReleaseCapture();draggingCrop=false;cropPending=false;cropDragHandle=CROP_NONE;cropCreatingSelection=false;
   if(cropHasSelection&&(cropRect.right-cropRect.left<8||cropRect.bottom-cropRect.top<8))cropHasSelection=false;
-  InvalidateRect(h,nullptr,FALSE);return 0;
+  SyncCropControlsFromRect();InvalidateRect(h,nullptr,FALSE);return 0;
  }
  return CallWindowProcW(oldPreviewProc,h,m,w,l);
 }
@@ -764,9 +753,7 @@ void DrawPreview(HWND h,HDC dc){
  }
 }
 void LayoutEditor(int width,int height){
- const int ids[]={ID_CROP,ID_CROP_RESET};const int widths[]={104,112};int x=12;
- for(int i=0;i<2;++i){HWND c=GetDlgItem(editorWnd,ids[i]);if(c)MoveWindow(c,x,8,widths[i],36,TRUE);x+=widths[i]+6;}
- if(preview)MoveWindow(preview,12,54,(std::max)(300,width-24),(std::max)(180,height-66),TRUE);
+ const int ids[]={ID_CROP,ID_CROP_RESET};const int widths[]={78,88};int x=12;for(int i=0;i<2;++i){HWND c=GetDlgItem(editorWnd,ids[i]);if(c)MoveWindow(c,x,8,widths[i],30,TRUE);x+=widths[i]+6;}const int editIds[]={ID_CROP_LEFT,ID_CROP_RIGHT,ID_CROP_TOP,ID_CROP_BOTTOM};for(int i=0;i<4;++i){int gx=190+i*132;HWND label=GetDlgItem(editorWnd,editIds[i]+100);if(label)MoveWindow(label,gx,13,40,20,TRUE);HWND edit=GetDlgItem(editorWnd,editIds[i]);if(edit)MoveWindow(edit,gx+42,10,78,25,TRUE);}HWND all=GetDlgItem(editorWnd,ID_CROP_ALL);if(all)MoveWindow(all,720,11,190,26,TRUE);if(preview)MoveWindow(preview,12,48,(std::max)(300,width-24),(std::max)(180,height-60),TRUE);
 }
 void OpenEditor(bool startCrop=false){
  if(selected<0||selected>=(int)pages.size())return;
@@ -779,14 +766,15 @@ LRESULT CALLBACK EditorProc(HWND h,UINT m,WPARAM w,LPARAM l){
  switch(m){
  case WM_CREATE:{
   editorWnd=h;auto button=[&](int id,const wchar_t* label){HWND b=CreateWindowW(L"BUTTON",label,WS_CHILD|WS_VISIBLE|BS_PUSHBUTTON,0,0,10,10,h,(HMENU)(INT_PTR)id,nullptr,nullptr);SendMessageW(b,WM_SETFONT,(WPARAM)fontHandle,TRUE);};
-  button(ID_CROP,L"Apply Crop");button(ID_CROP_RESET,L"Reset Crop");
+  button(ID_CROP,L"Crop");button(ID_CROP_RESET,L"Reset Crop");const int editIds[]={ID_CROP_LEFT,ID_CROP_RIGHT,ID_CROP_TOP,ID_CROP_BOTTOM};const wchar_t* labels[]={L"Left",L"Right",L"Top",L"Bottom"};for(int i=0;i<4;++i){CreateWindowW(L"STATIC",labels[i],WS_CHILD|WS_VISIBLE,0,0,40,20,h,(HMENU)(INT_PTR)(editIds[i]+100),nullptr,nullptr);HWND e=CreateWindowExW(WS_EX_CLIENTEDGE,L"EDIT",L"0.00",WS_CHILD|WS_VISIBLE|ES_AUTOHSCROLL,0,0,58,24,h,(HMENU)(INT_PTR)editIds[i],nullptr,nullptr);SendMessageW(e,WM_SETFONT,(WPARAM)fontHandle,TRUE);}HWND all=CreateWindowW(L"BUTTON",L"Apply to selected pages",WS_CHILD|WS_VISIBLE|BS_AUTOCHECKBOX,0,0,170,24,h,(HMENU)(INT_PTR)ID_CROP_ALL,nullptr,nullptr);SendMessageW(all,WM_SETFONT,(WPARAM)fontHandle,TRUE);
   preview=CreateWindowW(L"STATIC",L"",WS_CHILD|WS_VISIBLE|WS_BORDER|SS_NOTIFY,12,54,950,650,h,(HMENU)(INT_PTR)ID_PREVIEW,nullptr,nullptr);
   SendMessageW(preview,WM_SETFONT,(WPARAM)fontHandle,TRUE);oldPreviewProc=(WNDPROC)SetWindowLongPtrW(preview,GWLP_WNDPROC,(LONG_PTR)PreviewProc);
   RECT rc{};GetClientRect(h,&rc);LayoutEditor(rc.right,rc.bottom);return 0;}
  case WM_SIZE:LayoutEditor(LOWORD(l),HIWORD(l));return 0;
  case WM_COMMAND:switch(LOWORD(w)){
   case ID_CROP:BeginCrop();return 0;
-  case ID_CROP_RESET:if(cropMode){if(GetCapture()==preview)ReleaseCapture();cropHasSelection=false;cropPending=false;draggingCrop=false;cropCreatingSelection=false;cropRect={};SetWindowTextW(statusBar,L"Crop selection reset. Drag to create a new area.");InvalidateRect(preview,nullptr,FALSE);}return 0;
+  case ID_CROP_LEFT:case ID_CROP_RIGHT:case ID_CROP_TOP:case ID_CROP_BOTTOM:if(HIWORD(w)==EN_CHANGE)SyncCropRectFromControls();return 0;
+  case ID_CROP_RESET:if(cropMode){if(GetCapture()==preview)ReleaseCapture();cropHasSelection=false;cropPending=false;draggingCrop=false;cropCreatingSelection=false;cropRect={};const int editIds[]={ID_CROP_LEFT,ID_CROP_RIGHT,ID_CROP_TOP,ID_CROP_BOTTOM};for(int id:editIds)SetWindowTextW(GetDlgItem(editorWnd,id),L"0.00");SetWindowTextW(statusBar,L"Crop selection reset. Drag to create a new area.");InvalidateRect(preview,nullptr,FALSE);}return 0;
  }break;
  case WM_CLOSE:DestroyWindow(h);return 0;
  case WM_DESTROY:preview=nullptr;oldPreviewProc=nullptr;editorWnd=nullptr;cropMode=false;cropHasSelection=false;draggingCrop=false;cropPending=false;delete previewBitmap;previewBitmap=nullptr;previewBitmapPath.clear();previewOriginalWidth=previewOriginalHeight=0;return 0;
