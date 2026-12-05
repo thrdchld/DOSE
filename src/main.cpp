@@ -38,6 +38,7 @@ enum { CROP_NONE=0,CROP_LEFT=1,CROP_RIGHT=2,CROP_TOP=4,CROP_BOTTOM=8,CROP_MOVE=1
 void DrawPreview(HWND h,HDC dc);
 std::wstring BaseName(const std::wstring& p){const wchar_t* n=PathFindFileNameW(p.c_str());return n?n:p;}
 void Rebuild(int wanted);
+bool SaveSession();bool LoadSession();
 void Status(){
  int count=0;for(int i=ListView_GetNextItem(listView,-1,LVNI_SELECTED);i>=0;i=ListView_GetNextItem(listView,i,LVNI_SELECTED))++count;
  wchar_t b[128];swprintf_s(b,L"%u page(s) | %u selected",(unsigned)pages.size(),(unsigned)count);SetWindowTextW(statusBar,b);
@@ -54,6 +55,64 @@ void Redo(){
  if(redoHistory.empty())return;undoHistory.push_back(pages);pages=std::move(redoHistory.back());redoHistory.pop_back();
  int keep=selected;if(keep>=(int)pages.size())keep=(int)pages.size()-1;Rebuild(keep);
 }
+std::wstring SessionDirectory(){
+ wchar_t base[MAX_PATH]={};if(FAILED(SHGetFolderPathW(nullptr,CSIDL_LOCAL_APPDATA|CSIDL_FLAG_CREATE,nullptr,SHGFP_TYPE_CURRENT,base)))return L"";
+ std::wstring dir=base;dir+=L"\\ScanAndPdfArranger";CreateDirectoryW(dir.c_str(),nullptr);
+ std::wstring assets=dir+L"\\assets";CreateDirectoryW(assets.c_str(),nullptr);return dir;
+}
+bool WriteExact(HANDLE h,const void* data,DWORD size){
+ DWORD written=0;return WriteFile(h,data,size,&written,nullptr)&&written==size;
+}
+bool ReadExact(HANDLE h,void* data,DWORD size){
+ DWORD read=0;return ReadFile(h,data,size,&read,nullptr)&&read==size;
+}
+bool SaveSession(){
+ if(pages.empty())return true;
+ std::wstring dir=SessionDirectory();if(dir.empty())return false;
+ std::wstring assets=dir+L"\\assets";
+ std::vector<std::wstring> stored;stored.reserve(pages.size());
+ for(size_t i=0;i<pages.size();++i){
+  const wchar_t* ext=PathFindExtensionW(pages[i].path.c_str());if(!ext||!*ext)ext=L".jpg";
+  std::wstring dest=assets+L"\\page_"+std::to_wstring(i+1)+ext;
+  if(_wcsicmp(pages[i].path.c_str(),dest.c_str())!=0&&!CopyFileW(pages[i].path.c_str(),dest.c_str(),FALSE))return false;
+  stored.push_back(dest);
+ }
+ std::wstring temp=dir+L"\\session.tmp",manifest=dir+L"\\session.dat";
+ HANDLE h=CreateFileW(temp.c_str(),GENERIC_WRITE,0,nullptr,CREATE_ALWAYS,FILE_ATTRIBUTE_NORMAL,nullptr);if(h==INVALID_HANDLE_VALUE)return false;
+ const char magic[4]={'S','P','A','1'};DWORD count=(DWORD)stored.size(),active=selected>=0?(DWORD)selected:0;
+ bool ok=WriteExact(h,magic,4)&&WriteExact(h,&count,sizeof(count))&&WriteExact(h,&active,sizeof(active));
+ for(size_t i=0;ok&&i<stored.size();++i){
+  DWORD pathChars=(DWORD)stored[i].size(),nameChars=(DWORD)pages[i].name.size();
+  ok=WriteExact(h,&pathChars,sizeof(pathChars))&&WriteExact(h,stored[i].data(),pathChars*sizeof(wchar_t))&&
+     WriteExact(h,&nameChars,sizeof(nameChars))&&WriteExact(h,pages[i].name.data(),nameChars*sizeof(wchar_t));
+ }
+ if(!CloseHandle(h))ok=false;
+ if(!ok){DeleteFileW(temp.c_str());return false;}
+ if(!MoveFileExW(temp.c_str(),manifest.c_str(),MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH)){DeleteFileW(temp.c_str());return false;}
+ for(size_t i=0;i<pages.size();++i)pages[i].path=stored[i];
+ return true;
+}
+bool LoadSession(){
+ std::wstring dir=SessionDirectory();if(dir.empty())return false;
+ std::wstring manifest=dir+L"\\session.dat";
+ HANDLE h=CreateFileW(manifest.c_str(),GENERIC_READ,FILE_SHARE_READ,nullptr,OPEN_EXISTING,FILE_ATTRIBUTE_NORMAL,nullptr);
+ if(h==INVALID_HANDLE_VALUE)return false;
+ char magic[4]={};DWORD count=0,active=0;
+ bool ok=ReadExact(h,magic,4)&&magic[0]=='S'&&magic[1]=='P'&&magic[2]=='A'&&magic[3]=='1'&&
+  ReadExact(h,&count,sizeof(count))&&ReadExact(h,&active,sizeof(active))&&count<=10000;
+ std::vector<Page> restored;
+ for(DWORD i=0;ok&&i<count;++i){
+  DWORD pathChars=0,nameChars=0;
+  if(!ReadExact(h,&pathChars,sizeof(pathChars))||pathChars==0||pathChars>32768){ok=false;break;}
+  std::wstring path(pathChars,L'\\0');
+  if(!ReadExact(h,&path[0],pathChars*sizeof(wchar_t))||!ReadExact(h,&nameChars,sizeof(nameChars))||nameChars>32768){ok=false;break;}
+  std::wstring name(nameChars,L'\\0');
+  if(nameChars&&!ReadExact(h,&name[0],nameChars*sizeof(wchar_t))){ok=false;break;}
+  if(GetFileAttributesW(path.c_str())!=INVALID_FILE_ATTRIBUTES){Image im(path.c_str());if(im.GetLastStatus()==Ok)restored.push_back({path,name});}
+ }
+ CloseHandle(h);if(!ok||restored.empty())return false;
+ pages=std::move(restored);int wanted=active<(DWORD)pages.size()?(int)active:0;Rebuild(wanted);return true;
+}
 void Select(int i){selected=(i>=0&&i<(int)pages.size())?i:-1;previewZoom=1.0f;previewPanX=previewPanY=0;if(selected>=0)ListView_SetItemState(listView,selected,LVIS_SELECTED|LVIS_FOCUSED,LVIS_SELECTED|LVIS_FOCUSED);InvalidateRect(preview,nullptr,TRUE);Status();}
 void Rebuild(int wanted){
  ListView_DeleteAllItems(listView);ImageList_RemoveAll(images);
@@ -64,7 +123,7 @@ void Rebuild(int wanted){
   g.DrawImage(&src,(112-w)/2,(142-h)/2,w,h);HBITMAP hb=nullptr;thumb.GetHBITMAP(Color(255,248,248,248),&hb);int ix=ImageList_Add(images,hb,nullptr);DeleteObject(hb);
   LVITEMW it{};it.mask=LVIF_TEXT|LVIF_IMAGE;it.iItem=i;it.iImage=ix;it.pszText=const_cast<LPWSTR>(pages[i].name.c_str());ListView_InsertItem(listView,&it);
  }
- Select(wanted);
+ Select(wanted);if(!SaveSession())SetWindowTextW(statusBar,L"Session autosave failed. Source files remain unchanged.");
 }
 void AddFiles(const std::vector<std::wstring>& paths){
  std::vector<Page> accepted;for(const auto& f:paths){Image im(f.c_str());if(im.GetLastStatus()==Ok)accepted.push_back({f,BaseName(f)});}
@@ -434,7 +493,7 @@ LRESULT CALLBACK Proc(HWND h,UINT m,WPARAM w,LPARAM l){
   ListView_SetExtendedListViewStyle(listView,LVS_EX_BORDERSELECT|LVS_EX_DOUBLEBUFFER);images=ImageList_Create(112,142,ILC_COLOR32|ILC_MASK,8,8);ListView_SetImageList(listView,images,LVSIL_NORMAL);
   preview=CreateWindowW(L"STATIC",L"",WS_CHILD|WS_VISIBLE|WS_BORDER|SS_NOTIFY,354,56,620,500,h,(HMENU)(INT_PTR)ID_PREVIEW,nullptr,nullptr);
   statusBar=CreateWindowW(L"STATIC",L"Ready",WS_CHILD|WS_VISIBLE|SS_LEFT,14,570,950,24,h,(HMENU)(INT_PTR)ID_STATUS,nullptr,nullptr);
-  for(HWND c:{listView,preview,statusBar})SendMessageW(c,WM_SETFONT,(WPARAM)fontHandle,TRUE);oldPreviewProc=(WNDPROC)SetWindowLongPtrW(preview,GWLP_WNDPROC,(LONG_PTR)PreviewProc);Status();return 0;}
+  for(HWND c:{listView,preview,statusBar})SendMessageW(c,WM_SETFONT,(WPARAM)fontHandle,TRUE);oldPreviewProc=(WNDPROC)SetWindowLongPtrW(preview,GWLP_WNDPROC,(LONG_PTR)PreviewProc);if(!LoadSession())Status();return 0;}
  case WM_SIZE:{int x=LOWORD(l),y=HIWORD(l);if(listView)MoveWindow(listView,12,56,330,y-100,TRUE);if(preview)MoveWindow(preview,354,56,x-366,y-100,TRUE);if(statusBar)MoveWindow(statusBar,14,y-34,x-28,24,TRUE);return 0;}
  case WM_COMMAND:switch(LOWORD(w)){case ID_UNDO:Undo();return 0;case ID_REDO:Redo();return 0;case ID_SAVE_IMAGES:ExportImages();return 0;case ID_ADD:Add();return 0;case ID_REMOVE:Remove();return 0;case ID_UP:Move(-1);return 0;case ID_DOWN:Move(1);return 0;case ID_EXPORT:ExportPdf();return 0;case ID_SCAN:ShowScanMenu();return 0;case ID_ROTATE_LEFT:RotatePage(false);return 0;case ID_ROTATE_RIGHT:RotatePage(true);return 0;case ID_CROP:BeginCrop();return 0;}break;
  case WM_MOUSEMOVE:if(pageDragging){
