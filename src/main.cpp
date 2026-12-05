@@ -67,8 +67,8 @@ bool ReadExact(HANDLE h,void* data,DWORD size){
  DWORD read=0;return ReadFile(h,data,size,&read,nullptr)&&read==size;
 }
 bool SaveSession(){
- if(pages.empty())return true;
  std::wstring dir=SessionDirectory();if(dir.empty())return false;
+ if(pages.empty()){DeleteFileW((dir+L"\\session.dat").c_str());return true;}
  std::wstring assets=dir+L"\\assets";
  std::vector<std::wstring> stored;stored.reserve(pages.size());
  for(size_t i=0;i<pages.size();++i){
@@ -104,9 +104,9 @@ bool LoadSession(){
  for(DWORD i=0;ok&&i<count;++i){
   DWORD pathChars=0,nameChars=0;
   if(!ReadExact(h,&pathChars,sizeof(pathChars))||pathChars==0||pathChars>32768){ok=false;break;}
-  std::wstring path(pathChars,L'\\0');
+  std::wstring path(pathChars,L'\0');
   if(!ReadExact(h,&path[0],pathChars*sizeof(wchar_t))||!ReadExact(h,&nameChars,sizeof(nameChars))||nameChars>32768){ok=false;break;}
-  std::wstring name(nameChars,L'\\0');
+  std::wstring name(nameChars,L'\0');
   if(nameChars&&!ReadExact(h,&name[0],nameChars*sizeof(wchar_t))){ok=false;break;}
   if(GetFileAttributesW(path.c_str())!=INVALID_FILE_ATTRIBUTES){Image im(path.c_str());if(im.GetLastStatus()==Ok)restored.push_back({path,name});}
  }
@@ -547,7 +547,7 @@ LRESULT CALLBACK Proc(HWND h,UINT m,WPARAM w,LPARAM l){
     }
    }
   }break;
- case WM_DESTROY:DragAcceptFiles(h,FALSE);if(pageDragImage){ImageList_EndDrag();ImageList_Destroy(pageDragImage);}if(images)ImageList_Destroy(images);if(fontHandle)DeleteObject(fontHandle);PostQuitMessage(0);return 0;
+ case WM_DESTROY:SaveSession();DragAcceptFiles(h,FALSE);if(pageDragImage){ImageList_EndDrag();ImageList_Destroy(pageDragImage);}if(images)ImageList_Destroy(images);if(fontHandle)DeleteObject(fontHandle);PostQuitMessage(0);return 0;
  }return DefWindowProcW(h,m,w,l);
 }
 }
