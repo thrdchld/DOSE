@@ -39,7 +39,7 @@ HANDLE importThread=nullptr;
 bool importRunning=false,closeAfterImport=false;
 HANDLE exportThread=nullptr;
 bool exportRunning=false,closeAfterExport=false;
-struct ExportResult { HWND owner=nullptr; std::vector<Page> pages; std::wstring outputPath,folder; ULONG quality=90; bool separate=false,success=false; int saved=0,failed=0; };
+struct ExportResult { HWND owner=nullptr; std::vector<Page> pages; std::wstring outputPath,folder; ULONG quality=90; int imageFormat=0; bool separate=false,images=false,success=false; int saved=0,failed=0; };
 struct ImportResult { HWND owner=nullptr; std::vector<std::wstring> paths; std::vector<Page> accepted; std::vector<std::wstring> failures; };
 int selected=-1;bool pageDragging=false;int pageDragSource=-1,pageDropTarget=-1;HIMAGELIST pageDragImage=nullptr;
 Bitmap* previewBitmap=nullptr;std::wstring previewBitmapPath;UINT previewOriginalWidth=0,previewOriginalHeight=0;ULONGLONG previewFileSize=0;FILETIME previewWriteTime{};
@@ -370,6 +370,7 @@ std::wstring UniqueOutputPath(const std::wstring& folder,const std::wstring& ste
  return L"";
 }
 void ExportImages(){
+ if(exportRunning||importRunning)return;
  if(pages.empty()){MessageBoxW(wnd,L"Add at least one page before saving images.",L"Save images",MB_OK|MB_ICONINFORMATION);return;}
  HMENU menu=CreatePopupMenu();if(!menu)return;
  AppendMenuW(menu,MF_STRING,1,L"JPEG images");
@@ -382,19 +383,9 @@ void ExportImages(){
  PIDLIST_ABSOLUTE pid=SHBrowseForFolderW(&bi);if(!pid)return;
  wchar_t folder[MAX_PATH]={};bool got=SHGetPathFromIDListW(pid,folder)!=FALSE;CoTaskMemFree(pid);if(!got)return;
  outputFolder=folder;SaveOutputFolder();
- std::vector<int> ids=SelectedPageIndices();if(ids.empty()){for(int i=0;i<(int)pages.size();++i)ids.push_back(i);}
- int saved=0,failed=0;
- for(int i:ids){
-  if(i<0||i>=(int)pages.size())continue;
-  std::wstring stem=pages[i].name;size_t dot=stem.find_last_of(L'.');if(dot!=std::wstring::npos)stem.resize(dot);if(stem.empty())stem=L"Page";
-  const wchar_t* ext=choice==1?L".jpg":L".png";std::wstring output=UniqueOutputPath(folder,stem,ext);
-  if(output.empty()){++failed;continue;}
-  Bitmap source(pages[i].path.c_str());if(source.GetLastStatus()!=Ok){++failed;continue;}
-  bool ok=choice==1?SaveJpeg(source,output):SavePng(source,output);
-  if(ok)++saved;else{++failed;DeleteFileW(output.c_str());}
- }
- wchar_t message[180];swprintf_s(message,L"Saved %d image(s). %d failed.",saved,failed);
- MessageBoxW(wnd,message,L"Save images",MB_OK|(failed?MB_ICONWARNING:MB_ICONINFORMATION));
+ std::vector<Page> exportPages;std::vector<int> ids=SelectedPageIndices();
+ if(ids.empty())exportPages=pages;else for(int i:ids)if(i>=0&&i<(int)pages.size())exportPages.push_back(pages[i]);
+ StartImageExport(exportPages,folder,choice);
 }
 bool EnsurePreviewBitmap(){
  if(selected<0||selected>=(int)pages.size()){
@@ -550,14 +541,25 @@ LRESULT CALLBACK PreviewProc(HWND h,UINT m,WPARAM w,LPARAM l){
 unsigned __stdcall ExportWorker(void* parameter){
  ExportResult* result=(ExportResult*)parameter;
  try{
-  if(result->separate){
+  if(result->images){
+   for(const auto& page:result->pages){
+    std::wstring stem=page.name;size_t dot=stem.find_last_of(L'.');if(dot!=std::wstring::npos)stem.resize(dot);if(stem.empty())stem=L"Page";
+    const wchar_t* ext=result->imageFormat==1?L".jpg":L".png";
+    std::wstring path=UniqueOutputPath(result->folder,stem,ext);
+    if(path.empty()){++result->failed;continue;}
+    Bitmap source(page.path.c_str());
+    if(source.GetLastStatus()!=Ok){++result->failed;continue;}
+    bool ok=result->imageFormat==1?SaveJpeg(source,path):SavePng(source,path);
+    if(ok)++result->saved;else{++result->failed;DeleteFileW(path.c_str());}
+   }
+  }else if(result->separate){
    for(const auto& page:result->pages){
     std::wstring stem=page.name;size_t dot=stem.find_last_of(L'.');if(dot!=std::wstring::npos)stem.resize(dot);if(stem.empty())stem=L"Page";
     std::wstring path=UniqueOutputPath(result->folder,stem,L".pdf");std::vector<Page> onePage{page};
     if(path.empty()||!WritePdf(path,result->quality,&onePage)){++result->failed;if(!path.empty())DeleteFileW(path.c_str());}else ++result->saved;
    }
   }else result->success=WritePdf(result->outputPath,result->quality,&result->pages);
- }catch(...){result->success=false;if(result->separate)result->failed=(int)result->pages.size()-result->saved;}
+ }catch(...){result->success=false;if(result->separate||result->images)result->failed=(int)result->pages.size()-result->saved;}
  if(!PostMessageW(result->owner,WM_APP_EXPORT_DONE,0,(LPARAM)result))delete result;
  return 0;
 }
@@ -569,8 +571,10 @@ void SetExportBusy(bool busy){
 void FinishExport(ExportResult* result){
  if(exportThread){CloseHandle(exportThread);exportThread=nullptr;}
  exportRunning=false;SetExportBusy(false);
- if(result->separate){wchar_t message[180];swprintf_s(message,L"Saved %d PDF file(s). %d failed.",result->saved,result->failed);MessageBoxW(wnd,message,L"Export separate PDFs",MB_OK|(result->failed?MB_ICONWARNING:MB_ICONINFORMATION));}
- else if(result->success)MessageBoxW(wnd,L"PDF exported successfully.",L"Export PDF",MB_OK|MB_ICONINFORMATION);
+ if(result->images||result->separate){
+  wchar_t message[180];swprintf_s(message,L"Saved %d file(s). %d failed.",result->saved,result->failed);
+  MessageBoxW(wnd,message,result->images?L"Save images":L"Export separate PDFs",MB_OK|(result->failed?MB_ICONWARNING:MB_ICONINFORMATION));
+ }else if(result->success)MessageBoxW(wnd,L"PDF exported successfully.",L"Export PDF",MB_OK|MB_ICONINFORMATION);
  else MessageBoxW(wnd,L"PDF export failed. Check that all source images are accessible and try again.",L"Export PDF",MB_OK|MB_ICONERROR);
  delete result;Status();
  if(closeAfterExport){closeAfterExport=false;PostMessageW(wnd,WM_CLOSE,0,0);}
@@ -584,6 +588,16 @@ void StartPdfExport(const std::vector<Page>& selectedPages,const std::wstring& p
  if(!thread){delete result;MessageBoxW(wnd,L"Could not start the PDF export worker.",L"Export PDF",MB_OK|MB_ICONERROR);return;}
  exportThread=(HANDLE)thread;exportRunning=true;SetExportBusy(true);SetWindowTextW(statusBar,L"Exporting PDF in the background...");
 }
+void StartImageExport(const std::vector<Page>& selectedPages,const std::wstring& folder,int format){
+ if(importRunning||exportRunning)return;
+ ExportResult* result=new(std::nothrow) ExportResult;
+ if(!result){MessageBoxW(wnd,L"Not enough memory to start image export.",L"Save images",MB_OK|MB_ICONERROR);return;}
+ result->owner=wnd;result->pages=selectedPages;result->folder=folder;result->imageFormat=format;result->images=true;
+ uintptr_t thread=_beginthreadex(nullptr,0,ExportWorker,result,0,nullptr);
+ if(!thread){delete result;MessageBoxW(wnd,L"Could not start the image export worker.",L"Save images",MB_OK|MB_ICONERROR);return;}
+ exportThread=(HANDLE)thread;exportRunning=true;SetExportBusy(true);SetWindowTextW(statusBar,L"Saving images in the background...");
+}
+
 void ExportPdf(){
  if(exportRunning||importRunning)return;
  if(pages.empty()){MessageBoxW(wnd,L"Add at least one image before exporting.",L"Export PDF",MB_OK|MB_ICONINFORMATION);return;}
