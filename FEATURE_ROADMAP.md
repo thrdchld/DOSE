@@ -55,7 +55,8 @@ Treat `pdf_arranger_offline.html` as the visual and interaction specification:
 - **Implemented:** grouped native toolbar for import/scan, export, undo/redo, page edits, and cleanup.
 - **Implemented:** responsive ListView thumbnail grid with a separate preview panel; the layout resizes with the main window.
 - **Implemented:** native Ctrl/Shift multi-selection and batch movement of selected pages through drag-and-drop.
-- **Remaining:** clearer drag insertion indicators and drag-marquee selection.
+- **Implemented:** visible blue insertion marker while dragging pages.
+- **Remaining:** validate drag-marquee selection and insertion behavior on Windows 7/10/11; refine only if runtime testing exposes issues.
 - Page cards should continue to show clear selection state, portrait/landscape proportions, and useful page labels.
 - Bottom status bar showing page count, selection count, and operation status.
 - Cleaner native dialogs for export options, output folder settings, and destructive-action confirmation, adapting only workflows that make sense for a desktop application.
