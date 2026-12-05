@@ -35,6 +35,7 @@ bool cropMode=false,draggingCrop=false; RECT cropRect{}; int cropDragHandle=0; W
 enum { CROP_NONE=0,CROP_LEFT=1,CROP_RIGHT=2,CROP_TOP=4,CROP_BOTTOM=8,CROP_MOVE=16 };
 void DrawPreview(HWND h,HDC dc);
 std::wstring BaseName(const std::wstring& p){const wchar_t* n=PathFindFileNameW(p.c_str());return n?n:p;}
+void Rebuild(int wanted);
 void Status(){
  int count=0;for(int i=ListView_GetNextItem(listView,-1,LVNI_SELECTED);i>=0;i=ListView_GetNextItem(listView,i,LVNI_SELECTED))++count;
  wchar_t b[128];swprintf_s(b,L"%u page(s) | %u selected",(unsigned)pages.size(),(unsigned)count);SetWindowTextW(statusBar,b);
