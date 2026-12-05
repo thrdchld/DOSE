@@ -805,7 +805,7 @@ LRESULT CALLBACK Proc(HWND h,UINT m,WPARAM w,LPARAM l){
   DragAcceptFiles(h,TRUE);
   auto button=[&](int id,const wchar_t* t){HWND b=CreateWindowW(L"BUTTON",t,WS_CHILD|WS_VISIBLE|BS_PUSHBUTTON,0,0,10,10,h,(HMENU)(INT_PTR)id,nullptr,nullptr);SendMessageW(b,WM_SETFONT,(WPARAM)fontHandle,TRUE);};
   button(ID_ADD,L"Import");button(ID_SCAN,L"Scan");button(ID_EXPORT,L"Save PDF");button(ID_SAVE_IMAGES,L"Save Images");
-  button(ID_UNDO,L"Undo");button(ID_REDO,L"Redo");button(ID_ROTATE_LEFT,L"Rotate Left");button(ID_ROTATE_RIGHT,L"Rotate Right");button(ID_CROP,L"Crop");
+  button(ID_UNDO,L"Undo");button(ID_REDO,L"Redo");button(ID_ROTATE_LEFT,L"Rotate L");button(ID_ROTATE_RIGHT,L"Rotate R");button(ID_CROP,L"Crop");
   button(ID_UP,L"Move Up");button(ID_DOWN,L"Move Down");button(ID_REMOVE,L"Remove");button(ID_CLEAR,L"Clear All");
   for(int i=0;i<4;++i)toolbarSeparators[i]=CreateWindowW(L"STATIC",L"",WS_CHILD|WS_VISIBLE|SS_ETCHEDVERT,0,0,2,30,h,nullptr,nullptr,nullptr);
   listView=CreateWindowW(WC_LISTVIEWW,L"",WS_CHILD|WS_VISIBLE|WS_BORDER|LVS_ICON|LVS_SHOWSELALWAYS|LVS_AUTOARRANGE|LVS_ALIGNTOP,12,62,650,500,h,(HMENU)(INT_PTR)ID_LIST,nullptr,nullptr);
