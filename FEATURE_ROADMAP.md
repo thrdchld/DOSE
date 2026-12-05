@@ -17,26 +17,30 @@ This roadmap follows the supplied `pdf_arranger_offline.html` as the primary UI 
 - WIA acquisition with Color, Grayscale, Text, and Driver default presets.
 - Multi-image and multi-page PDF import into one shared page workspace.
 - Drag-and-drop file import.
-- Thumbnail page list, multi-select, Ctrl+A, batch delete, Clear All, and drag reorder.
+- Thumbnail page grid, native multi-select, Ctrl+A, batch delete, Clear All, and multi-page drag reorder.
 - Undo/redo for page operations and edits, up to 50 steps.
+- Background image/PDF import and background PDF/JPEG/PNG export workers.
+- Grouped native toolbar, resizable thumbnail workspace, and adjacent page preview panel.
 - Crop, rotate, preview zoom, pan, and fit reset.
 - Merged multi-page A4 PDF export and separate-PDF export.
 - JPEG/PNG batch export.
 - Local workspace autosave and restore.
 - Common keyboard shortcuts.
 
-### Known performance concerns from source inspection
-- Page rebuild recreates every thumbnail from the original full-resolution image, even when only selection or ordering changes.
-- Workspace rebuild performs session persistence synchronously, including copying page assets, which can block the UI.
-- PDF/image import, image export, and PDF encoding currently perform substantial work on the UI thread.
-- Preview rendering repeatedly opens image files instead of consistently reusing cached decoded data.
+### Remaining performance concerns
+- Workspace rebuild still deletes and reinserts all ListView items after page mutations; selection-only changes already use direct selection updates, but reorder/undo still rebuild the view.
+- Session persistence still runs synchronously from workspace rebuild and may copy page assets on the UI thread.
+- WIA acquisition remains synchronous while the scanner driver is working.
+- Thumbnail and preview bitmap caches are implemented, but there is no measured end-to-end benchmark yet.
 - These are code-level bottleneck candidates; measure before/after timings and validate on realistic multi-page documents rather than assuming every one causes the user's observed slowdown.
 
 ## Next implementation batches
 
 ### 1. Performance and responsiveness (first priority)
 
-**In progress:** PR #2 adds per-page thumbnail caching. Cached thumbnails are reused across workspace rebuilds and checked against the source path, file size, and last-write timestamp. A changed source gets a refreshed thumbnail; undo/redo snapshots retain their own image-list entries when a page is replaced. This reduces repeated full-resolution image decoding during reorder and other rebuild operations. It is not yet a measured end-to-end speedup; further profiling and UI-thread work remain.
+**Implemented:** Per-page thumbnail caching reuses cached images across workspace rebuilds and validates them against source path, file size, and last-write timestamp. A changed source gets a refreshed thumbnail; undo/redo snapshots retain independent image-list entries when a page is replaced. A bounded decoded preview bitmap cache also avoids repeatedly decoding the selected source during redraw, zoom, pan, and crop interaction.
+
+**Implemented:** Image/PDF decoding and rendering during import run on a worker thread. PDF encoding and JPEG/PNG image export also run on a worker thread; UI updates and result dialogs return to the main thread. These operations currently wait for completion before the app closes; progress reporting and cancellation are not yet implemented.
 - Profile import, thumbnail generation, selection, reorder, crop, preview, autosave, scan, and export with realistic image sizes and page counts.
 - Cache thumbnails and reuse them when the underlying page image has not changed.
 - Avoid rebuilding all thumbnails for selection-only changes or simple page reordering.
@@ -46,13 +50,13 @@ This roadmap follows the supplied `pdf_arranger_offline.html` as the primary UI 
 - Preserve undo/redo, session recovery, and file integrity.
 - Record before/after timings and memory use in CI or a reproducible test harness where practical.
 
-### 2. Native UI redesign to match the supplied HTML
+### 2. Native UI redesign to match the supplied HTML (in progress)
 Treat `pdf_arranger_offline.html` as the visual and interaction specification:
-- NAPS2-style grouped ribbon toolbar for import/export, undo/redo, page edits, and settings.
-- Main workspace as a responsive thumbnail grid, not the current narrow list-only layout.
-- Page cards with clear selection state, portrait/landscape proportions, and useful page labels.
-- Multi-selection using Ctrl/Shift and drag-marquee selection.
-- Clear drag-and-drop insertion indicators and multi-page movement.
+- **Implemented:** grouped native toolbar for import/scan, export, undo/redo, page edits, and cleanup.
+- **Implemented:** responsive ListView thumbnail grid with a separate preview panel; the layout resizes with the main window.
+- **Implemented:** native Ctrl/Shift multi-selection and batch movement of selected pages through drag-and-drop.
+- **Remaining:** clearer drag insertion indicators and drag-marquee selection.
+- Page cards should continue to show clear selection state, portrait/landscape proportions, and useful page labels.
 - Bottom status bar showing page count, selection count, and operation status.
 - Cleaner native dialogs for export options, output folder settings, and destructive-action confirmation, adapting only workflows that make sense for a desktop application.
 - Keep the main preview and crop workflow accessible without crowding the workspace.
