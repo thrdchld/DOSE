@@ -33,6 +33,7 @@ HIMAGELIST images;
 ULONG_PTR gdipToken;
 HFONT fontHandle;
 int selected=-1;bool pageDragging=false;int pageDragSource=-1,pageDropTarget=-1;HIMAGELIST pageDragImage=nullptr;
+Bitmap* previewBitmap=nullptr;std::wstring previewBitmapPath;UINT previewOriginalWidth=0,previewOriginalHeight=0;ULONGLONG previewFileSize=0;FILETIME previewWriteTime{};
 bool cropMode=false,draggingCrop=false; RECT cropRect{},cropStartRect{}; LONG cropStartX=0,cropStartY=0; int cropDragHandle=0; WNDPROC oldPreviewProc=nullptr;
 REAL previewZoom=1.0f,previewPanX=0.0f,previewPanY=0.0f;bool previewPanning=false;POINT previewPanStart{};REAL previewPanOriginX=0,previewPanOriginY=0;
 enum { CROP_NONE=0,CROP_LEFT=1,CROP_RIGHT=2,CROP_TOP=4,CROP_BOTTOM=8,CROP_MOVE=16 };
@@ -368,11 +369,34 @@ void ExportImages(){
  wchar_t message[180];swprintf_s(message,L"Saved %d image(s). %d failed.",saved,failed);
  MessageBoxW(wnd,message,L"Save images",MB_OK|(failed?MB_ICONWARNING:MB_ICONINFORMATION));
 }
+bool EnsurePreviewBitmap(){
+ if(selected<0||selected>=(int)pages.size()){
+  delete previewBitmap;previewBitmap=nullptr;previewBitmapPath.clear();previewOriginalWidth=previewOriginalHeight=0;return false;
+ }
+ const std::wstring& path=pages[selected].path;WIN32_FILE_ATTRIBUTE_DATA stamp{};
+ if(!GetFileAttributesExW(path.c_str(),GetFileExInfoStandard,&stamp))return false;
+ ULONGLONG size=((ULONGLONG)stamp.nFileSizeHigh<<32)|stamp.nFileSizeLow;
+ if(previewBitmap&&_wcsicmp(previewBitmapPath.c_str(),path.c_str())==0&&previewFileSize==size&&
+    CompareFileTime(&previewWriteTime,&stamp.ftLastWriteTime)==0)return true;
+ Bitmap source(path.c_str());if(source.GetLastStatus()!=Ok)return false;
+ UINT originalWidth=source.GetWidth(),originalHeight=source.GetHeight();
+ if(!originalWidth||!originalHeight)return false;
+ REAL factor=(std::min)(1.0f,2400.0f/(REAL)(std::max)(originalWidth,originalHeight));
+ UINT cacheWidth=(UINT)(std::max)(1,(int)(originalWidth*factor));
+ UINT cacheHeight=(UINT)(std::max)(1,(int)(originalHeight*factor));
+ Bitmap* cached=new Bitmap(cacheWidth,cacheHeight,PixelFormat32bppARGB);
+ if(cached->GetLastStatus()!=Ok){delete cached;return false;}
+ Graphics graphics(cached);graphics.SetInterpolationMode(InterpolationModeHighQualityBicubic);
+ if(graphics.DrawImage(&source,0,0,cacheWidth,cacheHeight)!=Ok){delete cached;return false;}
+ delete previewBitmap;previewBitmap=cached;previewBitmapPath=path;
+ previewOriginalWidth=originalWidth;previewOriginalHeight=originalHeight;
+ previewFileSize=size;previewWriteTime=stamp.ftLastWriteTime;return true;
+}
 void PreviewImageBounds(RECT& rc,REAL& ox,REAL& oy,REAL& dw,REAL& dh,REAL& scale){
- GetClientRect(preview,&rc);if(selected<0||selected>=(int)pages.size()){ox=oy=dw=dh=scale=0;return;}
- Image im(pages[selected].path.c_str());if(im.GetLastStatus()!=Ok){ox=oy=dw=dh=scale=0;return;}
+ GetClientRect(preview,&rc);if(!EnsurePreviewBitmap()){ox=oy=dw=dh=scale=0;return;}
  REAL aw=(REAL)(rc.right-rc.left-32),ah=(REAL)(rc.bottom-rc.top-32);
- scale=(std::min)(aw/im.GetWidth(),ah/im.GetHeight())*previewZoom;dw=im.GetWidth()*scale;dh=im.GetHeight()*scale;
+ scale=(std::min)(aw/(REAL)previewOriginalWidth,ah/(REAL)previewOriginalHeight)*previewZoom;
+ dw=(REAL)previewOriginalWidth*scale;dh=(REAL)previewOriginalHeight*scale;
  ox=((REAL)(rc.right-rc.left)-dw)/2+previewPanX;oy=((REAL)(rc.bottom-rc.top)-dh)/2+previewPanY;
 }
 bool ApplyCrop(RECT r){
@@ -606,10 +630,12 @@ void ShowScanMenu(){
 void DrawPreview(HWND h,HDC dc){
  RECT rc{};GetClientRect(h,&rc);Graphics g(dc);g.SetSmoothingMode(SmoothingModeAntiAlias);g.Clear(Color(255,238,240,243));
  if(selected<0||selected>=(int)pages.size()){SolidBrush br(Color(255,100,105,112));Font f(L"Segoe UI",11);RectF r(0,0,(REAL)(rc.right-rc.left),(REAL)(rc.bottom-rc.top));StringFormat sf;sf.SetAlignment(StringAlignmentCenter);sf.SetLineAlignment(StringAlignmentCenter);g.DrawString(L"Select a page to preview",-1,&f,r,&sf,&br);return;}
- Image im(pages[selected].path.c_str());if(im.GetLastStatus()!=Ok)return;
- REAL aw=(REAL)(rc.right-rc.left-32),ah=(REAL)(rc.bottom-rc.top-32),scale=(std::min)(aw/im.GetWidth(),ah/im.GetHeight())*previewZoom,w=im.GetWidth()*scale,hgt=im.GetHeight()*scale;
+ if(!EnsurePreviewBitmap())return;
+ REAL aw=(REAL)(rc.right-rc.left-32),ah=(REAL)(rc.bottom-rc.top-32);
+ REAL scale=(std::min)(aw/(REAL)previewOriginalWidth,ah/(REAL)previewOriginalHeight)*previewZoom;
+ REAL w=(REAL)previewOriginalWidth*scale,hgt=(REAL)previewOriginalHeight*scale;
  REAL ox=((REAL)(rc.right-rc.left)-w)/2+previewPanX,oy=((REAL)(rc.bottom-rc.top)-hgt)/2+previewPanY;
- g.SetInterpolationMode(InterpolationModeHighQualityBicubic);g.DrawImage(&im,ox,oy,w,hgt);
+ g.SetInterpolationMode(InterpolationModeHighQualityBicubic);g.DrawImage(previewBitmap,ox,oy,w,hgt);
  if(cropMode){
   GraphicsState state=g.Save();g.SetClip(RectF(ox,oy,w,hgt));
   SolidBrush shade(Color(145,0,0,0));
@@ -696,7 +722,7 @@ LRESULT CALLBACK Proc(HWND h,UINT m,WPARAM w,LPARAM l){
     }
    }
   }break;
- case WM_DESTROY:SaveSession();DragAcceptFiles(h,FALSE);if(pageDragImage){ImageList_EndDrag();ImageList_Destroy(pageDragImage);}if(images)ImageList_Destroy(images);if(fontHandle)DeleteObject(fontHandle);PostQuitMessage(0);return 0;
+ case WM_DESTROY:SaveSession();delete previewBitmap;previewBitmap=nullptr;DragAcceptFiles(h,FALSE);if(pageDragImage){ImageList_EndDrag();ImageList_Destroy(pageDragImage);}if(images)ImageList_Destroy(images);if(fontHandle)DeleteObject(fontHandle);PostQuitMessage(0);return 0;
  }return DefWindowProcW(h,m,w,l);
 }
 }
