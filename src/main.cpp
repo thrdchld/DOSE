@@ -17,6 +17,7 @@
 #include <fstream>
 #include <sstream>
 #include <iomanip>
+#include "pdfium_import.h"
 using namespace Gdiplus;
 #pragma comment(lib,"comctl32.lib")
 #pragma comment(lib,"gdiplus.lib")
@@ -160,14 +161,44 @@ void Rebuild(int wanted){
  Select(wanted);if(!SaveSession())SetWindowTextW(statusBar,L"Session autosave failed. Source files remain unchanged.");
 }
 void AddFiles(const std::vector<std::wstring>& paths){
- std::vector<Page> accepted;for(const auto& f:paths){Image im(f.c_str());if(im.GetLastStatus()==Ok)accepted.push_back({f,BaseName(f)});}
- if(!accepted.empty()){PushUndo();int before=(int)pages.size();pages.insert(pages.end(),accepted.begin(),accepted.end());Rebuild(before);}
- else if(!paths.empty())MessageBoxW(wnd,L"No supported images could be imported.",L"Import",MB_OK|MB_ICONINFORMATION);
+ std::vector<Page> accepted;
+ std::vector<std::wstring> failures;
+ const std::wstring assets=SessionDirectory()+L"\\assets";
+ for(const auto& f:paths){
+  const wchar_t* ext=PathFindExtensionW(f.c_str());
+  if(ext&&_wcsicmp(ext,L".pdf")==0){
+   std::vector<std::wstring> rendered;std::wstring error;
+   if(PdfImport::RenderPdfToImages(f,assets,rendered,error)){
+    std::wstring stem=BaseName(f);size_t dot=stem.find_last_of(L'.');if(dot!=std::wstring::npos)stem.resize(dot);
+    for(size_t i=0;i<rendered.size();++i){
+     std::wostringstream name;name<<stem<<L" - Page "<<std::setw(3)<<std::setfill(L'0')<<(i+1);
+     accepted.push_back({rendered[i],name.str()});
+    }
+   }else{
+    failures.push_back(BaseName(f)+L": "+error);
+   }
+  }else{
+   Image im(f.c_str());
+   if(im.GetLastStatus()==Ok)accepted.push_back({f,BaseName(f)});
+   else failures.push_back(BaseName(f)+L": unsupported or unreadable file.");
+  }
+ }
+ if(!accepted.empty()){
+  PushUndo();int before=(int)pages.size();pages.insert(pages.end(),accepted.begin(),accepted.end());Rebuild(before);
+ }
+ if(!failures.empty()){
+  std::wstring message=L"Imported "+std::to_wstring(accepted.size())+L" page(s). Some files could not be imported:\n\n";
+  for(size_t i=0;i<failures.size()&&i<5;++i)message+=L"- "+failures[i]+L"\n";
+  if(failures.size()>5)message+=L"... and "+std::to_wstring(failures.size()-5)+L" more file(s).";
+  MessageBoxW(wnd,message.c_str(),L"Import files",MB_OK|MB_ICONWARNING);
+ }else if(accepted.empty()&&!paths.empty()){
+  MessageBoxW(wnd,L"No supported PDF or image files could be imported.",L"Import files",MB_OK|MB_ICONINFORMATION);
+ }
 }
 void Add(){
  wchar_t b[32768]={};OPENFILENAMEW o{};o.lStructSize=sizeof(o);o.hwndOwner=wnd;
- o.lpstrFilter=L"Image files (*.jpg;*.jpeg;*.png;*.bmp;*.tif;*.tiff)\0*.jpg;*.jpeg;*.png;*.bmp;*.tif;*.tiff\0All files\0*.*\0";
- o.lpstrFile=b;o.nMaxFile=32768;o.lpstrTitle=L"Add images";o.Flags=OFN_EXPLORER|OFN_FILEMUSTEXIST|OFN_ALLOWMULTISELECT|OFN_HIDEREADONLY;
+ o.lpstrFilter=L"Supported files (*.pdf;*.jpg;*.jpeg;*.png;*.bmp;*.tif;*.tiff)\0*.pdf;*.jpg;*.jpeg;*.png;*.bmp;*.tif;*.tiff\0PDF files (*.pdf)\0*.pdf\0Image files (*.jpg;*.jpeg;*.png;*.bmp;*.tif;*.tiff)\0*.jpg;*.jpeg;*.png;*.bmp;*.tif;*.tiff\0All files\0*.*\0";
+ o.lpstrFile=b;o.nMaxFile=32768;o.lpstrTitle=L"Import files";o.Flags=OFN_EXPLORER|OFN_FILEMUSTEXIST|OFN_ALLOWMULTISELECT|OFN_HIDEREADONLY;
  if(!GetOpenFileNameW(&o))return;
  std::wstring first=b;wchar_t* p=b+first.size()+1;std::vector<std::wstring> paths;
  if(!*p)paths.push_back(first);else while(*p){paths.push_back(first+L"\\"+p);p+=wcslen(p)+1;}
@@ -573,7 +604,7 @@ LRESULT CALLBACK Proc(HWND h,UINT m,WPARAM w,LPARAM l){
   wnd=h;fontHandle=CreateFontW(-16,0,0,0,FW_NORMAL,FALSE,FALSE,FALSE,DEFAULT_CHARSET,OUT_DEFAULT_PRECIS,CLIP_DEFAULT_PRECIS,CLEARTYPE_QUALITY,DEFAULT_PITCH,L"Segoe UI");
   DragAcceptFiles(h,TRUE);
   auto button=[&](int id,const wchar_t* t,int x,int width){HWND b=CreateWindowW(L"BUTTON",t,WS_CHILD|WS_VISIBLE|BS_PUSHBUTTON,x,12,width,32,h,(HMENU)(INT_PTR)id,nullptr,nullptr);SendMessageW(b,WM_SETFONT,(WPARAM)fontHandle,TRUE);};
-  button(ID_UNDO,L"Undo",12,64);button(ID_REDO,L"Redo",82,64);button(ID_ADD,L"Add images",152,96);button(ID_REMOVE,L"Remove selected",254,124);button(ID_UP,L"Move up",384,72);button(ID_DOWN,L"Move down",464,82);button(ID_EXPORT,L"Export PDF",554,92);button(ID_SCAN,L"Scan",652,64);button(ID_ROTATE_LEFT,L"Rotate left",724,88);button(ID_ROTATE_RIGHT,L"Rotate right",818,88);button(ID_SAVE_IMAGES,L"Save images",914,96);button(ID_CROP,L"Crop",1018,64);button(ID_CLEAR,L"Clear all",1088,82);
+  button(ID_UNDO,L"Undo",12,64);button(ID_REDO,L"Redo",82,64);button(ID_ADD,L"Import files",152,96);button(ID_REMOVE,L"Remove selected",254,124);button(ID_UP,L"Move up",384,72);button(ID_DOWN,L"Move down",464,82);button(ID_EXPORT,L"Export PDF",554,92);button(ID_SCAN,L"Scan",652,64);button(ID_ROTATE_LEFT,L"Rotate left",724,88);button(ID_ROTATE_RIGHT,L"Rotate right",818,88);button(ID_SAVE_IMAGES,L"Save images",914,96);button(ID_CROP,L"Crop",1018,64);button(ID_CLEAR,L"Clear all",1088,82);
   listView=CreateWindowW(WC_LISTVIEWW,L"",WS_CHILD|WS_VISIBLE|WS_BORDER|LVS_ICON|LVS_SHOWSELALWAYS,12,56,330,500,h,(HMENU)(INT_PTR)ID_LIST,nullptr,nullptr);
   ListView_SetExtendedListViewStyle(listView,LVS_EX_BORDERSELECT|LVS_EX_DOUBLEBUFFER);images=ImageList_Create(112,142,ILC_COLOR32|ILC_MASK,8,8);ListView_SetImageList(listView,images,LVSIL_NORMAL);
   preview=CreateWindowW(L"STATIC",L"",WS_CHILD|WS_VISIBLE|WS_BORDER|SS_NOTIFY,354,56,620,500,h,(HMENU)(INT_PTR)ID_PREVIEW,nullptr,nullptr);
