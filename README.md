@@ -1,6 +1,6 @@
-# Scan and Pdf Arranger
+# DOSE — Document Scan and Edit
 
-A lightweight portable Windows desktop application for arranging scanned or imported image pages and exporting PDF documents.
+A lightweight portable Windows desktop application for scanning, arranging, editing, and exporting document pages.
 
 ## Platform and build
 - Native Win32 C++ application, 32-bit (x86)
@@ -24,14 +24,14 @@ A lightweight portable Windows desktop application for arranging scanned or impo
 Scan presets use the WIA acquisition intent and bias values to ask the scanner driver to prepare suitable settings. Drivers may interpret or ignore these requests. DPI and other device-specific controls remain in the driver's WIA dialog. See [WIA image intent](https://learn.microsoft.com/en-us/previous-versions/windows/desktop/wiaaut/-wiaaut-wiaimageintent) and [WIA image bias](https://learn.microsoft.com/en-us/previous-versions/windows/desktop/wiaaut/-wiaaut-wiaimagebias).
 
 ### Page organization and editing
-- Thumbnail page list and selected-page preview
+- Thumbnail page workspace; the selected page can be opened for editing.
 - Multi-select pages, including Ctrl+A
 - Drag-and-drop page reordering, plus Move Up and Move Down
 - Remove selected pages with the button or Delete key
 - Clear All with confirmation
 - Undo and redo recent page operations and edits with buttons or Ctrl+Z / Ctrl+Y; up to 50 history steps
 - Rotate pages 90 degrees clockwise or counterclockwise
-- Crop using visible edge and corner handles; drag inside the crop frame to move the selection
+- Crop selection starts with a direct drag anywhere on the page; a click without dragging does not alter the selection. Drag inside the selection to move it, or outside to draw a new selection. Press Esc to reset the selection.
 - Zoom the preview with the mouse wheel, pan by right-dragging, and double-click to reset fit
 
 ### Export and session
@@ -54,7 +54,7 @@ Keyboard shortcuts:
 - Page Up / Page Down: Previous / next page
 - Home / End: First / last page
 
-Session data, scan preferences, output-folder preference, and persisted page copies are stored locally in the user's Local AppData folder under ScanAndPdfArranger. Imported or edited page images are copied there so the saved workspace does not depend on temporary scan/edit files remaining available. Large workspaces therefore consume local disk space.
+Session data, scan preferences, output-folder preference, and persisted page copies are stored locally in the user's Local AppData folder under ScanAndPdfArranger (legacy data folder retained to preserve existing sessions). Imported or edited page images are copied there so the saved workspace does not depend on temporary scan/edit files remaining available. Large workspaces therefore consume local disk space.
 
 OCR and searchable text are intentionally excluded.
 
@@ -66,9 +66,9 @@ OCR and searchable text are intentionally excluded.
 
 ## Next development priorities
 
-1. Improve speed and responsiveness, especially thumbnail generation, page selection/reordering, preview rendering, session autosave, and import/export.
-2. Redesign the native Win32 interface to follow the supplied `pdf_arranger_offline.html` reference: grouped NAPS2-style toolbar, thumbnail grid, page-card selection, marquee selection, clearer drag indicators, and bottom status bar.
-3. Revisit direct WIA DPI controls and reusable scan profiles only after the first two priorities are stable.
+1. Remove the always-visible preview panel and open the page editor only on double-click.
+2. Continue prioritizing responsiveness, low memory use, and a simple thumbnail-first workspace.
+3. Refine native Win32 styling only where it improves clarity without adding heavy dependencies.
 
 TWAIN and OCR are intentionally not part of the project scope. The HTML file is a design and interaction reference; the application remains a native Win32 program and will not embed a browser engine.
 
