@@ -31,7 +31,8 @@ HIMAGELIST images;
 ULONG_PTR gdipToken;
 HFONT fontHandle;
 int selected=-1;
-bool cropMode=false,draggingCrop=false; POINT cropStart{},cropEnd{}; WNDPROC oldPreviewProc=nullptr;
+bool cropMode=false,draggingCrop=false; RECT cropRect{}; int cropDragHandle=0; WNDPROC oldPreviewProc=nullptr;
+enum { CROP_NONE=0,CROP_LEFT=1,CROP_RIGHT=2,CROP_TOP=4,CROP_BOTTOM=8 };
 std::wstring BaseName(const std::wstring& p){const wchar_t* n=PathFindFileNameW(p.c_str());return n?n:p;}
 void Status(){wchar_t b[100];swprintf_s(b,L"%u page(s)%s",(unsigned)pages.size(),selected>=0?L" | 1 selected":L"");SetWindowTextW(statusBar,b);}
 void Select(int i){selected=(i>=0&&i<(int)pages.size())?i:-1;if(selected>=0)ListView_SetItemState(listView,selected,LVIS_SELECTED|LVIS_FOCUSED,LVIS_SELECTED|LVIS_FOCUSED);InvalidateRect(preview,nullptr,TRUE);Status();}
@@ -144,34 +145,83 @@ bool SaveJpeg(Bitmap& source,const std::wstring& output){
  CLSID jpeg={};bool found=false;for(UINT i=0;i<count;++i)if(wcscmp(codecs[i].MimeType,L"image/jpeg")==0){jpeg=codecs[i].Clsid;found=true;break;}
  return found&&source.Save(output.c_str(),&jpeg,nullptr)==Ok;
 }
+void PreviewImageBounds(RECT& rc,REAL& ox,REAL& oy,REAL& dw,REAL& dh,REAL& scale){
+ GetClientRect(preview,&rc);if(selected<0||selected>=(int)pages.size()){ox=oy=dw=dh=scale=0;return;}
+ Image im(pages[selected].path.c_str());if(im.GetLastStatus()!=Ok){ox=oy=dw=dh=scale=0;return;}
+ REAL aw=(REAL)(rc.right-rc.left-32),ah=(REAL)(rc.bottom-rc.top-32);
+ scale=(std::min)(aw/im.GetWidth(),ah/im.GetHeight());dw=im.GetWidth()*scale;dh=im.GetHeight()*scale;
+ ox=((REAL)(rc.right-rc.left)-dw)/2;oy=((REAL)(rc.bottom-rc.top)-dh)/2;
+}
 bool ApplyCrop(RECT r){
  if(selected<0)return false;
  Bitmap source(pages[selected].path.c_str());if(source.GetLastStatus()!=Ok)return false;
- RECT client{};GetClientRect(preview,&client);
- REAL aw=(REAL)(client.right-32),ah=(REAL)(client.bottom-32),scale=(std::min)(aw/source.GetWidth(),ah/source.GetHeight());
- REAL dw=source.GetWidth()*scale,dh=source.GetHeight()*scale,ox=((REAL)client.right-dw)/2,oy=((REAL)client.bottom-dh)/2;
- int x1=(int)((std::min)(r.left,r.right)-ox)/scale,y1=(int)((std::min)(r.top,r.bottom)-oy)/scale;
- int x2=(int)((std::max)(r.left,r.right)-ox)/scale,y2=(int)((std::max)(r.top,r.bottom)-oy)/scale;
+ RECT client{};REAL ox=0,oy=0,dw=0,dh=0,scale=0;PreviewImageBounds(client,ox,oy,dw,dh,scale);if(scale<=0)return false;
+ int x1=(int)(((REAL)r.left-ox)/scale),y1=(int)(((REAL)r.top-oy)/scale);
+ int x2=(int)(((REAL)r.right-ox)/scale),y2=(int)(((REAL)r.bottom-oy)/scale);
  x1=(std::max)(0,(std::min)((int)source.GetWidth(),x1));y1=(std::max)(0,(std::min)((int)source.GetHeight(),y1));
  x2=(std::max)(0,(std::min)((int)source.GetWidth(),x2));y2=(std::max)(0,(std::min)((int)source.GetHeight(),y2));
  if(x2-x1<8||y2-y1<8)return false;
  Bitmap* cropped=source.Clone(x1,y1,x2-x1,y2-y1,PixelFormat32bppARGB);if(!cropped||cropped->GetLastStatus()!=Ok){delete cropped;return false;}
  wchar_t dir[MAX_PATH]={},name[MAX_PATH]={};GetTempPathW(MAX_PATH,dir);GetTempFileNameW(dir,L"SPA",0,name);std::wstring output=name;DeleteFileW(name);output+=L".jpg";
  bool ok=SaveJpeg(*cropped,output);delete cropped;if(!ok){DeleteFileW(output.c_str());return false;}
- pages[selected].path=output;Rebuild(selected);return true;
+ pages[selected].path=output;cropMode=false;draggingCrop=false;Rebuild(selected);return true;
 }
-void DrawPreview(HWND h,HDC dc);
+int CropHandleAt(int x,int y){
+ const int t=12;int h=0;
+ if(abs(x-cropRect.left)<=t)h|=CROP_LEFT;else if(abs(x-cropRect.right)<=t)h|=CROP_RIGHT;
+ if(abs(y-cropRect.top)<=t)h|=CROP_TOP;else if(abs(y-cropRect.bottom)<=t)h|=CROP_BOTTOM;
+ if((h&CROP_LEFT||h&CROP_RIGHT)&&(h&CROP_TOP||h&CROP_BOTTOM))return h;
+ if(abs(x-cropRect.left)<=t&&y>=cropRect.top&&y<=cropRect.bottom)return CROP_LEFT;
+ if(abs(x-cropRect.right)<=t&&y>=cropRect.top&&y<=cropRect.bottom)return CROP_RIGHT;
+ if(abs(y-cropRect.top)<=t&&x>=cropRect.left&&x<=cropRect.right)return CROP_TOP;
+ if(abs(y-cropRect.bottom)<=t&&x>=cropRect.left&&x<=cropRect.right)return CROP_BOTTOM;
+ return CROP_NONE;
+}
 void BeginCrop(){
  if(selected<0){MessageBoxW(wnd,L"Select a page first.",L"Crop",MB_OK|MB_ICONINFORMATION);return;}
- cropMode=true;draggingCrop=false;SetWindowTextW(statusBar,L"Crop mode: drag a rectangle over the page preview.");SetCursor(LoadCursor(nullptr,IDC_CROSS));
+ if(cropMode){
+  if(!ApplyCrop(cropRect))MessageBoxW(wnd,L"Crop failed or the selected area is too small.",L"Crop",MB_OK|MB_ICONWARNING);
+  else Status();
+  return;
+ }
+ RECT rc{};REAL ox=0,oy=0,dw=0,dh=0,scale=0;PreviewImageBounds(rc,ox,oy,dw,dh,scale);if(scale<=0)return;
+ cropRect.left=(LONG)(ox+dw*0.08f);cropRect.right=(LONG)(ox+dw*0.92f);
+ cropRect.top=(LONG)(oy+dh*0.08f);cropRect.bottom=(LONG)(oy+dh*0.92f);
+ cropMode=true;draggingCrop=false;SetWindowTextW(statusBar,L"Drag the crop handles. Click Apply crop to confirm, or press Esc to cancel.");
+ SetWindowTextW(GetDlgItem(wnd,ID_CROP),L"Apply crop");SetFocus(preview);InvalidateRect(preview,nullptr,FALSE);
 }
 LRESULT CALLBACK PreviewProc(HWND h,UINT m,WPARAM w,LPARAM l){
- if(m==WM_PAINT){PAINTSTRUCT ps{};HDC dc=BeginPaint(h,&ps);DrawPreview(h,dc);EndPaint(h,&ps);return 0;}
- if(cropMode&&m==WM_KEYDOWN&&w==VK_ESCAPE){if(draggingCrop&&GetCapture()==h)ReleaseCapture();draggingCrop=false;cropMode=false;SetCursor(LoadCursor(nullptr,IDC_ARROW));SetWindowTextW(statusBar,L"Crop cancelled.");InvalidateRect(h,nullptr,TRUE);return 0;}
- if(cropMode&&m==WM_SETCURSOR){SetCursor(LoadCursor(nullptr,IDC_CROSS));return TRUE;}
- if(cropMode&&m==WM_LBUTTONDOWN){SetFocus(h);cropStart.x=GET_X_LPARAM(l);cropStart.y=GET_Y_LPARAM(l);cropEnd=cropStart;draggingCrop=true;SetCapture(h);InvalidateRect(h,nullptr,FALSE);return 0;}
- if(cropMode&&m==WM_MOUSEMOVE&&draggingCrop){cropEnd.x=GET_X_LPARAM(l);cropEnd.y=GET_Y_LPARAM(l);InvalidateRect(h,nullptr,FALSE);return 0;}
- if(cropMode&&m==WM_LBUTTONUP&&draggingCrop){cropEnd.x=GET_X_LPARAM(l);cropEnd.y=GET_Y_LPARAM(l);if(GetCapture()==h)ReleaseCapture();draggingCrop=false;cropMode=false;SetCursor(LoadCursor(nullptr,IDC_ARROW));RECT r{cropStart.x,cropStart.y,cropEnd.x,cropEnd.y};if(!ApplyCrop(r))MessageBoxW(wnd,L"Crop failed or the selected area is too small.",L"Crop",MB_OK|MB_ICONWARNING);else Status();InvalidateRect(h,nullptr,TRUE);return 0;}
+ if(m==WM_PAINT){
+  PAINTSTRUCT ps{};HDC dc=BeginPaint(h,&ps);RECT rc{};GetClientRect(h,&rc);
+  HDC mem=CreateCompatibleDC(dc);HBITMAP bmp=CreateCompatibleBitmap(dc,rc.right,rc.bottom);HGDIOBJ old=SelectObject(mem,bmp);
+  DrawPreview(h,mem);BitBlt(dc,0,0,rc.right,rc.bottom,mem,0,0,SRCCOPY);
+  SelectObject(mem,old);DeleteObject(bmp);DeleteDC(mem);EndPaint(h,&ps);return 0;
+ }
+ if(cropMode&&m==WM_KEYDOWN&&w==VK_ESCAPE){
+  if(draggingCrop&&GetCapture()==h)ReleaseCapture();draggingCrop=false;cropMode=false;cropDragHandle=CROP_NONE;
+  SetWindowTextW(GetDlgItem(wnd,ID_CROP),L"Crop");SetWindowTextW(statusBar,L"Crop cancelled.");InvalidateRect(h,nullptr,FALSE);return 0;
+ }
+ if(cropMode&&m==WM_SETCURSOR){SetCursor(LoadCursor(nullptr,draggingCrop?IDC_SIZEALL:IDC_CROSS));return TRUE;}
+ if(cropMode&&m==WM_LBUTTONDOWN){
+  int x=GET_X_LPARAM(l),y=GET_Y_LPARAM(l);cropDragHandle=CropHandleAt(x,y);
+  if(cropDragHandle){SetFocus(h);draggingCrop=true;SetCapture(h);}return 0;
+ }
+ if(cropMode&&m==WM_MOUSEMOVE){
+  int x=GET_X_LPARAM(l),y=GET_Y_LPARAM(l);
+  if(draggingCrop){
+   RECT rc{};REAL ox=0,oy=0,dw=0,dh=0,scale=0;PreviewImageBounds(rc,ox,oy,dw,dh,scale);
+   LONG minX=(LONG)ox,minY=(LONG)oy,maxX=(LONG)(ox+dw),maxY=(LONG)(oy+dh);
+   if(cropDragHandle&CROP_LEFT)cropRect.left=(std::max)(minX,(std::min)(x,cropRect.right-12));
+   if(cropDragHandle&CROP_RIGHT)cropRect.right=(std::min)(maxX,(std::max)(x,cropRect.left+12));
+   if(cropDragHandle&CROP_TOP)cropRect.top=(std::max)(minY,(std::min)(y,cropRect.bottom-12));
+   if(cropDragHandle&CROP_BOTTOM)cropRect.bottom=(std::min)(maxY,(std::max)(y,cropRect.top+12));
+   InvalidateRect(h,nullptr,FALSE);
+  }else SetCursor(LoadCursor(nullptr,CropHandleAt(x,y)?IDC_SIZEALL:IDC_ARROW));
+  return 0;
+ }
+ if(cropMode&&m==WM_LBUTTONUP&&draggingCrop){
+  if(GetCapture()==h)ReleaseCapture();draggingCrop=false;cropDragHandle=CROP_NONE;InvalidateRect(h,nullptr,FALSE);return 0;
+ }
  return CallWindowProcW(oldPreviewProc,h,m,w,l);
 }
 
@@ -249,15 +299,21 @@ void DrawPreview(HWND h,HDC dc){
  RECT rc{};GetClientRect(h,&rc);Graphics g(dc);g.SetSmoothingMode(SmoothingModeAntiAlias);g.Clear(Color(255,238,240,243));
  if(selected<0||selected>=(int)pages.size()){SolidBrush br(Color(255,100,105,112));Font f(L"Segoe UI",11);RectF r(0,0,(REAL)(rc.right-rc.left),(REAL)(rc.bottom-rc.top));StringFormat sf;sf.SetAlignment(StringAlignmentCenter);sf.SetLineAlignment(StringAlignmentCenter);g.DrawString(L"Select a page to preview",-1,&f,r,&sf,&br);return;}
  Image im(pages[selected].path.c_str());if(im.GetLastStatus()!=Ok)return;
- REAL aw=(REAL)(rc.right-rc.left-32),ah=(REAL)(rc.bottom-rc.top-32),s=(std::min)(aw/im.GetWidth(),ah/im.GetHeight()),w=im.GetWidth()*s,hgt=im.GetHeight()*s;
+ REAL aw=(REAL)(rc.right-rc.left-32),ah=(REAL)(rc.bottom-rc.top-32),scale=(std::min)(aw/im.GetWidth(),ah/im.GetHeight()),w=im.GetWidth()*scale,hgt=im.GetHeight()*scale;
  REAL ox=((REAL)(rc.right-rc.left)-w)/2,oy=((REAL)(rc.bottom-rc.top)-hgt)/2;
  g.SetInterpolationMode(InterpolationModeHighQualityBicubic);g.DrawImage(&im,ox,oy,w,hgt);
- if(cropMode&&draggingCrop){
-  REAL x1=(REAL)(std::min)(cropStart.x,cropEnd.x),y1=(REAL)(std::min)(cropStart.y,cropEnd.y);
-  REAL x2=(REAL)(std::max)(cropStart.x,cropEnd.x),y2=(REAL)(std::max)(cropStart.y,cropEnd.y);
+ if(cropMode){
   GraphicsState state=g.Save();g.SetClip(RectF(ox,oy,w,hgt));
-  SolidBrush shade(Color(65,20,100,190));g.FillRectangle(&shade,x1,y1,x2-x1,y2-y1);
-  Pen pen(Color(255,20,100,220),2.0f);g.DrawRectangle(&pen,x1,y1,x2-x1,y2-y1);
+  SolidBrush shade(Color(145,0,0,0));
+  g.FillRectangle(&shade,ox,oy,w,(REAL)cropRect.top-oy);
+  g.FillRectangle(&shade,ox,(REAL)cropRect.bottom,w,oy+hgt-(REAL)cropRect.bottom);
+  g.FillRectangle(&shade,ox,(REAL)cropRect.top,(REAL)cropRect.left-ox,(REAL)cropRect.bottom-cropRect.top);
+  g.FillRectangle(&shade,(REAL)cropRect.right,(REAL)cropRect.top,ox+w-(REAL)cropRect.right,(REAL)cropRect.bottom-cropRect.top);
+  Pen border(Color(255,20,100,220),2.0f);g.DrawRectangle(&border,(REAL)cropRect.left,(REAL)cropRect.top,(REAL)(cropRect.right-cropRect.left),(REAL)(cropRect.bottom-cropRect.top));
+  SolidBrush handle(Color(255,255,255,255));Pen hp(Color(255,20,100,220),1.5f);
+  REAL cx[3]={(REAL)cropRect.left,(REAL)(cropRect.left+cropRect.right)/2,(REAL)cropRect.right};
+  REAL cy[3]={(REAL)cropRect.top,(REAL)(cropRect.top+cropRect.bottom)/2,(REAL)cropRect.bottom};
+  for(int yi=0;yi<3;++yi)for(int xi=0;xi<3;++xi){if((xi==1&&yi==1))continue;REAL x=cx[xi],y=cy[yi];g.FillRectangle(&handle,x-5,y-5,10,10);g.DrawRectangle(&hp,x-5,y-5,10,10);}
   g.Restore(state);
  }
 }
